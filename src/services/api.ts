@@ -1,11 +1,12 @@
-import { Song, Playlist, Album, Artist, Category, AppNotification, DashboardStats } from '../types';
+import { Song, Playlist, Album, Artist, Category, AppNotification, DashboardStats, SongListenRecord, HomeConfig } from '../types';
+import { authFetch } from './authSession';
 
 export const api = {
   // ================= SONGS =================
   async getAllSongs(): Promise<Song[]> {
     try {
       // First try /song/getAll as specified by Swagger
-      const res = await fetch('/song/getAll');
+      const res = await authFetch('/song/getAll');
       if (res.ok) {
         const data = await res.json();
         const rawSongs: any[] = Array.isArray(data) ? data : data.songs || [];
@@ -16,7 +17,7 @@ export const api = {
           titre: s.titre || '',
           artiste: s.artiste || 'Artiste Inconnu',
           audio: s.audio || '',
-          imageAlbum: s.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+          imageAlbum: s.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
         }));
       }
     } catch {
@@ -24,7 +25,7 @@ export const api = {
     }
 
     try {
-      const res2 = await fetch('/song/all');
+      const res2 = await authFetch('/song/all');
       if (!res2.ok) throw new Error('Erreur lors du chargement des chansons');
       const data2 = await res2.json();
       const rawSongs: any[] = Array.isArray(data2) ? data2 : data2.songs || [];
@@ -35,10 +36,10 @@ export const api = {
         titre: s.titre || '',
         artiste: s.artiste || 'Artiste Inconnu',
         audio: s.audio || '',
-        imageAlbum: s.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+        imageAlbum: s.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
       }));
     } catch {
-      const res3 = await fetch('/song/get/all');
+      const res3 = await authFetch('/song/get/all');
       const data3 = await res3.json();
       return (data3.songs || []).map((s: any) => ({
         ...s,
@@ -48,8 +49,34 @@ export const api = {
     }
   },
 
+  async getSongsByAlbum(trackingIdAlbum: string): Promise<Song[]> {
+    const cleanId = (trackingIdAlbum || '').trim();
+    if (!cleanId) return [];
+    try {
+      const res = await authFetch(`/song/getByAlbum/${encodeURIComponent(cleanId)}`);
+      if (res.ok) {
+        const data = await res.json();
+        const rawSongs: any[] = Array.isArray(data) ? data : data.songs || [];
+        return rawSongs.map((s) => ({
+          ...s,
+          trackingIdSong: s.trackingIdSong || s.trackingId || '',
+          trackingId: s.trackingId || s.trackingIdSong || '',
+          titre: s.titre || '',
+          artiste: s.artiste || 'Artiste Inconnu',
+          audio: s.audio || '',
+          imageAlbum:
+            s.imageAlbum ||
+            '/assets/aistudio/titan-t_5e7aeea7.png',
+        }));
+      }
+    } catch {
+      // Fallback
+    }
+    return [];
+  },
+
   async getSong(trackingIdSong: string): Promise<Song> {
-    const res = await fetch(`/song/get/${trackingIdSong}`);
+    const res = await authFetch(`/song/get/${trackingIdSong}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Chanson introuvable');
     return data.song;
@@ -87,12 +114,12 @@ export const api = {
     };
 
     const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
-    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-reset.onrender.com').replace(/\/$/, '');
+    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com').replace(/\/$/, '');
 
     // Browser direct call if configured
     if (clientMode === 'browser_direct') {
       try {
-        const res = await fetch(`${clientTarget}/song/create`, {
+        const res = await authFetch(`${clientTarget}/song/create`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(swaggerPayload),
@@ -119,7 +146,7 @@ export const api = {
             titre: resolvedTitre,
             artiste: resolvedArtiste,
             audio: resolvedAudio,
-            imageAlbum: payload.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+            imageAlbum: payload.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
           },
         };
       } catch (err: unknown) {
@@ -128,7 +155,7 @@ export const api = {
     }
 
     // Default Proxy route
-    const res = await fetch('/song/create', {
+    const res = await authFetch('/song/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(swaggerPayload),
@@ -156,7 +183,7 @@ export const api = {
         titre: resolvedTitre,
         artiste: resolvedArtiste,
         audio: resolvedAudio,
-        imageAlbum: payload.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+        imageAlbum: payload.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
       },
     };
   },
@@ -170,7 +197,7 @@ export const api = {
     albumId?: string;
     duree?: string;
   }): Promise<{ success: boolean; message: string; song?: Song }> {
-    const res = await fetch('/song/create', {
+    const res = await authFetch('/song/create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
@@ -179,7 +206,7 @@ export const api = {
   },
 
   async uploadSong(formData: FormData): Promise<{ success: boolean; message: string; song?: Song }> {
-    const res = await fetch('/song/upload', {
+    const res = await authFetch('/song/upload', {
       method: 'POST',
       body: formData,
     });
@@ -187,10 +214,54 @@ export const api = {
   },
 
   async deleteSong(trackingIdSong: string): Promise<{ success: boolean; message: string }> {
-    const res = await fetch(`/song/delete/${trackingIdSong}`, {
+    const cleanId = (trackingIdSong || '').trim();
+    if (!cleanId) {
+      return { success: false, message: 'Identifiant trackingIdSong manquant' };
+    }
+
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com').replace(/\/$/, '');
+
+    const parseDeleteRes = async (res: Response, okMsg: string) => {
+      const raw = await res.text();
+      let data: any = {};
+      if (raw.trim()) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          data = { message: raw.trim() };
+        }
+      }
+      if (res.ok) {
+        return {
+          ...data,
+          success: data.success !== false,
+          message: data.message || okMsg,
+        };
+      }
+      return {
+        success: false,
+        message: data.message || data.error || `Erreur serveur (HTTP ${res.status})`,
+      };
+    };
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}/song/delete/${encodeURIComponent(cleanId)}`, {
+          method: 'DELETE',
+          headers: { accept: '*/*' },
+        });
+        return await parseDeleteRes(res, 'Chanson supprimée avec succès ✅');
+      } catch (err) {
+        console.warn('Browser direct deleteSong failed, falling back to proxy', err);
+      }
+    }
+
+    const res = await authFetch(`/song/delete/${encodeURIComponent(cleanId)}`, {
       method: 'DELETE',
+      headers: { accept: '*/*' },
     });
-    return res.json();
+    return await parseDeleteRes(res, 'Chanson supprimée avec succès ✅');
   },
 
   async updateSong(
@@ -214,7 +285,7 @@ export const api = {
       imageAlbum: payload.imageAlbum,
       genre: payload.genre,
     };
-    const res = await fetch(`/song/update/${trackingIdSong}`, {
+    const res = await authFetch(`/song/update/${trackingIdSong}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(swaggerPayload),
@@ -230,13 +301,13 @@ export const api = {
       const formData = new FormData();
       formData.append('audio', payload.file);
       formData.append('audioFile', payload.file);
-      const res = await fetch(`/song/updateAudio/${trackingIdSong}`, {
+      const res = await authFetch(`/song/updateAudio/${trackingIdSong}`, {
         method: 'PUT',
         body: formData,
       });
       return res.json();
     } else {
-      const res = await fetch(`/song/updateAudio/${trackingIdSong}`, {
+      const res = await authFetch(`/song/updateAudio/${trackingIdSong}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ audio: payload.audio }),
@@ -247,19 +318,19 @@ export const api = {
 
   // ================= PLAYLISTS =================
   async getAllPlaylists(): Promise<Playlist[]> {
-    const res = await fetch('/playlist/all');
+    const res = await authFetch('/playlist/all');
     const data = await res.json();
     return data.playlists || [];
   },
 
   async getPlaylistsForClient(trackingIdClient: string): Promise<Playlist[]> {
-    const res = await fetch(`/playlist/allForOne/${trackingIdClient}`);
+    const res = await authFetch(`/playlist/allForOne/${trackingIdClient}`);
     const data = await res.json();
     return data.playlists || [];
   },
 
   async getPlaylist(trackingId: string): Promise<Playlist> {
-    const res = await fetch(`/playlist/get/${trackingId}`);
+    const res = await authFetch(`/playlist/get/${trackingId}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Playlist introuvable');
     return data.playlist;
@@ -274,7 +345,7 @@ export const api = {
       songIds?: string[];
     }
   ): Promise<{ success: boolean; message: string; playlist?: Playlist }> {
-    const res = await fetch(`/playlist/create/${trackingIdClient}`, {
+    const res = await authFetch(`/playlist/create/${trackingIdClient}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -286,7 +357,7 @@ export const api = {
     trackingIdPlaylist: string,
     visibilite?: boolean
   ): Promise<{ success: boolean; message: string; visibilite: boolean; playlist?: Playlist }> {
-    const res = await fetch(`/playlist/changeVisibilite/${trackingIdPlaylist}`, {
+    const res = await authFetch(`/playlist/changeVisibilite/${trackingIdPlaylist}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(visibilite !== undefined ? { visibilite } : {}),
@@ -298,7 +369,7 @@ export const api = {
     trackingIdPlaylist: string,
     trackingIdSong: string
   ): Promise<{ success: boolean; message: string; playlist?: Playlist }> {
-    const res = await fetch('/playlist/addSong', {
+    const res = await authFetch('/playlist/addSong', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ trackingIdPlaylist, trackingIdSong }),
@@ -310,14 +381,14 @@ export const api = {
     trackingIdPlaylist: string,
     trackingIdSong: string
   ): Promise<{ success: boolean; message: string; playlist?: Playlist }> {
-    const res = await fetch(`/playlist/removeSongForPlaylist/${trackingIdPlaylist}/${trackingIdSong}`, {
+    const res = await authFetch(`/playlist/removeSongForPlaylist/${trackingIdPlaylist}/${trackingIdSong}`, {
       method: 'DELETE',
     });
     return res.json();
   },
 
   async getAllPlaylistsForSong(trackingIdSong: string): Promise<Playlist[]> {
-    const res = await fetch(`/playlist/getAllSongForPlaylist/${trackingIdSong}`);
+    const res = await authFetch(`/playlist/getAllSongForPlaylist/${trackingIdSong}`);
     const data = await res.json();
     return data.playlists || [];
   },
@@ -331,7 +402,7 @@ export const api = {
       visibilite?: boolean;
     }
   ): Promise<{ success: boolean; message: string; playlist?: Playlist }> {
-    const res = await fetch(`/playlist/update/${trackingIdClient}/${trackingIdPlaylist}`, {
+    const res = await authFetch(`/playlist/update/${trackingIdClient}/${trackingIdPlaylist}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -342,7 +413,7 @@ export const api = {
   // ================= ALBUMS =================
   async getAllAlbums(): Promise<Album[]> {
     try {
-      const res = await fetch('/albums/all');
+      const res = await authFetch('/albums/all');
       if (res.ok) {
         const data = await res.json();
         const rawList: any[] = Array.isArray(data) ? data : data.albums || [];
@@ -352,7 +423,7 @@ export const api = {
           trackingId: a.trackingId || a.trackingIdAlbum || '',
           titreAlbum: a.titreAlbum || '',
           nomArtiste: a.nomArtiste || '',
-          imageAlbum: a.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+          imageAlbum: a.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
           songs: a.songs || [],
         }));
       }
@@ -361,7 +432,7 @@ export const api = {
     }
 
     try {
-      const res2 = await fetch('/album/all');
+      const res2 = await authFetch('/album/all');
       const data2 = await res2.json();
       const rawList2: any[] = Array.isArray(data2) ? data2 : data2.albums || [];
       return rawList2.map((a: any) => ({
@@ -370,7 +441,7 @@ export const api = {
         trackingId: a.trackingId || a.trackingIdAlbum || '',
         titreAlbum: a.titreAlbum || '',
         nomArtiste: a.nomArtiste || '',
-        imageAlbum: a.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+        imageAlbum: a.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
         songs: a.songs || [],
       }));
     } catch {
@@ -408,7 +479,7 @@ export const api = {
     };
 
     const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
-    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-reset.onrender.com').replace(/\/$/, '');
+    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com').replace(/\/$/, '');
 
     const normalizeAlbumResponse = (data: any, isFallback: boolean): {
       success: boolean;
@@ -448,7 +519,7 @@ export const api = {
     // If client requested Direct Browser mode:
     if (clientMode === 'browser_direct') {
       try {
-        const res = await fetch(`${clientTarget}/albums/create`, {
+        const res = await authFetch(`${clientTarget}/albums/create`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(swaggerPayload),
@@ -460,7 +531,7 @@ export const api = {
       } catch (err: unknown) {
         // Fallback to /album/create
         try {
-          const res2 = await fetch(`${clientTarget}/album/create`, {
+          const res2 = await authFetch(`${clientTarget}/album/create`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(swaggerPayload),
@@ -481,7 +552,7 @@ export const api = {
 
     // Default: Via Express Proxy (trying /albums/create then /album/create)
     try {
-      const res = await fetch('/albums/create', {
+      const res = await authFetch('/albums/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
@@ -507,7 +578,7 @@ export const api = {
     } catch {
       // Try /album/create fallback
       try {
-        const res2 = await fetch('/album/create', {
+        const res2 = await authFetch('/album/create', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(swaggerPayload),
@@ -530,16 +601,61 @@ export const api = {
   },
 
   async deleteAlbum(trackingId: string): Promise<{ success: boolean; message: string }> {
+    const cleanId = (trackingId || '').trim();
+    if (!cleanId) {
+      return { success: false, message: 'Identifiant trackingId manquant' };
+    }
+
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com').replace(/\/$/, '');
+
+    const parseDeleteRes = async (res: Response, okMsg: string) => {
+      const raw = await res.text();
+      let data: any = {};
+      if (raw.trim()) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          data = { message: raw.trim() };
+        }
+      }
+      if (res.ok) {
+        return {
+          ...data,
+          success: data.success !== false,
+          message: data.message || okMsg,
+        };
+      }
+      return {
+        success: false,
+        message: data.message || data.error || `Erreur serveur (HTTP ${res.status})`,
+      };
+    };
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}/albums/delete/${encodeURIComponent(cleanId)}`, {
+          method: 'DELETE',
+          headers: { accept: '*/*' },
+        });
+        return await parseDeleteRes(res, 'Album supprimé avec succès ✅');
+      } catch (err) {
+        console.warn('Browser direct deleteAlbum failed, falling back to proxy', err);
+      }
+    }
+
     try {
-      const res = await fetch(`/albums/delete/${trackingId}`, {
+      const res = await authFetch(`/albums/delete/${encodeURIComponent(cleanId)}`, {
         method: 'DELETE',
+        headers: { accept: '*/*' },
       });
-      return await res.json();
+      return await parseDeleteRes(res, 'Album supprimé avec succès ✅');
     } catch {
-      const res = await fetch(`/album/delete/${trackingId}`, {
+      const res = await authFetch(`/album/delete/${encodeURIComponent(cleanId)}`, {
         method: 'DELETE',
+        headers: { accept: '*/*' },
       });
-      return await res.json();
+      return await parseDeleteRes(res, 'Album supprimé avec succès ✅');
     }
   },
 
@@ -565,14 +681,14 @@ export const api = {
       annee: payload.annee,
     };
     try {
-      const res = await fetch(`/albums/update/${trackingId}`, {
+      const res = await authFetch(`/albums/update/${trackingId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
       });
       return await res.json();
     } catch {
-      const res2 = await fetch(`/album/update/${trackingId}`, {
+      const res2 = await authFetch(`/album/update/${trackingId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
@@ -598,13 +714,13 @@ export const api = {
     if (payload.file) {
       const formData = new FormData();
       formData.append('image', payload.file);
-      const res = await fetch(`/albums/updateImage/${trackingId}`, {
+      const res = await authFetch(`/albums/updateImage/${trackingId}`, {
         method: 'PUT',
         body: formData,
       });
       return await res.json();
     } else {
-      const res = await fetch(`/albums/updateImage/${trackingId}`, {
+      const res = await authFetch(`/albums/updateImage/${trackingId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ image: payload.image }),
@@ -617,15 +733,20 @@ export const api = {
   async getAllArtists(): Promise<Artist[]> {
     const list: Artist[] = [];
     const seenIds = new Set<string>();
+    let hasLiveBackendUsers = false;
 
     // 1. Fetch artists from /user/allArtist
     try {
-      const res = await fetch('/user/allArtist');
+      const res = await authFetch('/user/allArtist');
       if (res.ok) {
+        const isMockFallback = res.headers.get('X-Backend-Origin') === 'local-mock-fallback';
         const text = await res.text();
         try {
           const data = JSON.parse(text);
           const rawArtists: any[] = Array.isArray(data) ? data : data.artists || [];
+          if (!isMockFallback && rawArtists.length > 0) {
+            hasLiveBackendUsers = true;
+          }
           rawArtists.forEach((a: any) => {
             const trackingId = a.trackingId || a.id || '';
             if (trackingId && !seenIds.has(trackingId)) {
@@ -654,14 +775,18 @@ export const api = {
       console.warn('Erreur lecture /user/allArtist', err);
     }
 
-    // 2. Fetch clients from /user/allClient (like John Doe, Kofi Mensah, Marie Dupont...)
+    // 2. Fetch clients from /user/allClient (like Test User, doe john, lil lil...)
     try {
-      const resClient = await fetch('/user/allClient');
+      const resClient = await authFetch('/user/allClient');
       if (resClient.ok) {
+        const isMockFallback = resClient.headers.get('X-Backend-Origin') === 'local-mock-fallback';
         const textClient = await resClient.text();
         try {
           const dataClient = JSON.parse(textClient);
           const rawClients: any[] = Array.isArray(dataClient) ? dataClient : dataClient.clients || [];
+          if (!isMockFallback && rawClients.length > 0) {
+            hasLiveBackendUsers = true;
+          }
           rawClients.forEach((c: any) => {
             const trackingId = c.trackingId || c.id || '';
             if (trackingId && !seenIds.has(trackingId)) {
@@ -694,7 +819,7 @@ export const api = {
     // 3. Fallback to /user/all if list empty
     if (list.length === 0) {
       try {
-        const res2 = await fetch('/user/all');
+        const res2 = await authFetch('/user/all');
         if (res2.ok) {
           const text2 = await res2.text();
           const data2 = JSON.parse(text2);
@@ -725,19 +850,21 @@ export const api = {
       }
     }
 
-    // 4. Merge with local storage
-    const storedLocal = localStorage.getItem('titan_registered_artists');
-    if (storedLocal) {
-      try {
-        const localArr: Artist[] = JSON.parse(storedLocal);
-        localArr.forEach((la) => {
-          if (la.trackingId && !seenIds.has(la.trackingId)) {
-            seenIds.add(la.trackingId);
-            list.push(la);
-          }
-        });
-      } catch {
-        // ignore
+    // 4. Only merge local storage mock artists when live backend users are unavailable
+    if (!hasLiveBackendUsers) {
+      const storedLocal = localStorage.getItem('titan_registered_artists');
+      if (storedLocal) {
+        try {
+          const localArr: Artist[] = JSON.parse(storedLocal);
+          localArr.forEach((la) => {
+            if (la.trackingId && !seenIds.has(la.trackingId)) {
+              seenIds.add(la.trackingId);
+              list.push(la);
+            }
+          });
+        } catch {
+          // ignore
+        }
       }
     }
 
@@ -775,14 +902,14 @@ export const api = {
     };
 
     const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
-    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-reset.onrender.com').replace(/\/$/, '');
+    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com').replace(/\/$/, '');
 
     let resultData: any;
     let isRealSwagger = false;
 
     if (clientMode === 'browser_direct') {
       try {
-        const res = await fetch(`${clientTarget}/user/registerArtist`, {
+        const res = await authFetch(`${clientTarget}/user/registerArtist`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(swaggerPayload),
@@ -798,7 +925,7 @@ export const api = {
       }
     } else {
       // Express proxy
-      const res = await fetch('/user/registerArtist', {
+      const res = await authFetch('/user/registerArtist', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
@@ -858,7 +985,7 @@ export const api = {
   async getAllCategories(): Promise<Category[]> {
     try {
       // First try /categories/all (live Swagger)
-      const res = await fetch('/categories/all');
+      const res = await authFetch('/categories/all');
       if (res.ok) {
         const data = await res.json();
         const list: Category[] = Array.isArray(data) ? data : data.categories || [];
@@ -869,7 +996,7 @@ export const api = {
     }
 
     try {
-      const res2 = await fetch('/categorie/getAll');
+      const res2 = await authFetch('/categorie/getAll');
       if (res2.ok) {
         const data2 = await res2.json();
         return Array.isArray(data2) ? data2 : data2.categories || [];
@@ -879,7 +1006,7 @@ export const api = {
     }
 
     try {
-      const res3 = await fetch('/categorie/all');
+      const res3 = await authFetch('/categorie/all');
       if (res3.ok) {
         const data3 = await res3.json();
         return Array.isArray(data3) ? data3 : data3.categories || [];
@@ -904,12 +1031,12 @@ export const api = {
     };
 
     const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
-    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-reset.onrender.com').replace(/\/$/, '');
+    const clientTarget = (localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com').replace(/\/$/, '');
 
     // Browser direct call if configured
     if (clientMode === 'browser_direct') {
       try {
-        const res = await fetch(`${clientTarget}/categories/create`, {
+        const res = await authFetch(`${clientTarget}/categories/create`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'bypass-tunnel-reminder': 'true' },
           body: JSON.stringify(swaggerPayload),
@@ -926,7 +1053,7 @@ export const api = {
 
     // Default Proxy route: try /categories/create then /categorie/create
     try {
-      const res = await fetch('/categories/create', {
+      const res = await authFetch('/categories/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
@@ -940,7 +1067,7 @@ export const api = {
         nomCategorie: data.nomCategorie || data.category?.nomCategorie || payload.nomCategorie,
       };
     } catch {
-      const res2 = await fetch('/categorie/create', {
+      const res2 = await authFetch('/categorie/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
@@ -956,12 +1083,12 @@ export const api = {
 
   async deleteCategory(trackingId: string): Promise<{ success: boolean; message: string }> {
     try {
-      const res = await fetch(`/categories/delete/${trackingId}`, {
+      const res = await authFetch(`/categories/delete/${trackingId}`, {
         method: 'DELETE',
       });
       return await res.json();
     } catch {
-      const res2 = await fetch(`/categorie/delete/${trackingId}`, {
+      const res2 = await authFetch(`/categorie/delete/${trackingId}`, {
         method: 'DELETE',
       });
       return await res2.json();
@@ -971,7 +1098,7 @@ export const api = {
   // ================= NOTIFICATIONS =================
   async getAllNotifications(): Promise<AppNotification[]> {
     try {
-      const res = await fetch('/notification/all');
+      const res = await authFetch('/notification/all');
       if (res.ok) {
         const text = await res.text();
         try {
@@ -993,7 +1120,7 @@ export const api = {
     image?: string;
     targetAudience?: string;
   }): Promise<{ success: boolean; message: string; notification?: AppNotification }> {
-    const res = await fetch('/notification/broadcast', {
+    const res = await authFetch('/notification/broadcast', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1004,7 +1131,7 @@ export const api = {
   // ================= STATS =================
   async getStats(): Promise<DashboardStats> {
     try {
-      const res = await fetch('/api/stats');
+      const res = await authFetch('/api/stats');
       if (res.ok) return await res.json();
     } catch {
       // Fallback
@@ -1022,43 +1149,472 @@ export const api = {
     };
   },
 
-  // Swagger: GET /stats/songWithMostLike - Chanson la plus likée
-  // Response: { "titre": "Bad-Boy-feat.Aya-Nakamura", "total_liked": 1 }
-  async getSongWithMostLike(): Promise<{ titre: string; total_liked: number }> {
+  // --- STATS ENDPOINT BUILDERS ---
+  songLikeCountPath(songTrackingId: string): string {
+    return `/stats/nbrLikeForOneSong/${encodeURIComponent(songTrackingId)}`;
+  },
+
+  songListenCountPath(songTrackingId: string): string {
+    return `/stats/nbrTotalEcoute/${encodeURIComponent(songTrackingId)}`;
+  },
+
+  // Swagger: GET /stats/nbrLikeForOneSong/{songTrackingId}
+  async getSongLikesCount(songTrackingId: string): Promise<number> {
+    const cleanId = (songTrackingId || '').trim();
+    if (!cleanId) return 0;
+
+    const parseNumeric = (text: string): number | null => {
+      const trimmed = text.trim();
+      if (!trimmed) return null;
+      try {
+        const json = JSON.parse(trimmed);
+        if (typeof json === 'number') return json;
+        if (typeof json?.totalLikes === 'number') return json.totalLikes;
+        if (typeof json?.nbrLike === 'number') return json.nbrLike;
+        if (typeof json?.count === 'number') return json.count;
+      } catch {
+        // plain number text
+      }
+      const parsed = parseInt(trimmed, 10);
+      return isNaN(parsed) ? null : parsed;
+    };
+
+    const path = this.songLikeCountPath(cleanId);
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com'
+    ).replace(/\/$/, '');
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}${path}`, { headers: { accept: '*/*' } });
+        if (res.ok) {
+          const val = parseNumeric(await res.text());
+          if (val !== null) return val;
+        }
+      } catch {
+        // fallback to proxy
+      }
+    }
+
     try {
-      const res = await fetch('/stats/songWithMostLike');
+      const res = await authFetch(path, { headers: { accept: '*/*' } });
       if (res.ok) {
-        return await res.json();
+        const val = parseNumeric(await res.text());
+        if (val !== null) return val;
       }
     } catch {
-      // Fallback
+      // ignore
     }
+    return 0;
+  },
+
+  // Chanson la plus likée via /stats/nbrLikeForOneSong/{songTrackingId}
+  async getSongWithMostLike(candidateSongs?: Song[]): Promise<{ titre: string; total_liked: number }> {
+    if (candidateSongs && candidateSongs.length > 0) {
+      try {
+        const checks = await Promise.all(
+          candidateSongs.map(async (s) => {
+            const id = s.trackingIdSong || s.trackingId || '';
+            const count = id ? await this.getSongLikesCount(id) : 0;
+            return { titre: s.titre, total_liked: count };
+          })
+        );
+        const best = checks.reduce(
+          (acc, cur) => (cur.total_liked > acc.total_liked ? cur : acc),
+          checks[0]
+        );
+        if (best) return best;
+      } catch {
+        // Fallback
+      }
+      return {
+        titre: candidateSongs[0].titre,
+        total_liked: candidateSongs[0].likes || 0,
+      };
+    }
+
     return {
-      titre: 'Bad-Boy-feat.Aya-Nakamura',
-      total_liked: 1,
+      titre: 'Aucun titre',
+      total_liked: 0,
     };
   },
 
-  // Swagger: GET /stats/nbrTotalEcoute/{trackingIdSong} - Nombre total d'écoutes
-  async getSongPlays(trackingIdSong: string): Promise<number> {
+  // Swagger: GET /stats/nbrTotalEcoute/{songTrackingId} - Nombre total d'écoutes par chanson
+  async getSongPlays(trackingIdSong: string, titre?: string): Promise<number> {
+    const cleanId = (trackingIdSong || '').trim();
+    if (!cleanId) return 0;
+
+    const parseNumeric = (text: string): number | null => {
+      const trimmed = text.trim();
+      if (!trimmed) return null;
+      try {
+        const json = JSON.parse(trimmed);
+        if (typeof json === 'number') return json;
+        if (typeof json?.nbrTotalEcoute === 'number') return json.nbrTotalEcoute;
+        if (typeof json?.count === 'number') return json.count;
+      } catch {
+        // plain number text
+      }
+      const parsed = parseInt(trimmed, 10);
+      return isNaN(parsed) ? null : parsed;
+    };
+
+    const path = this.songListenCountPath(cleanId);
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com'
+    ).replace(/\/$/, '');
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}${path}`, { headers: { accept: '*/*' } });
+        if (res.ok) {
+          const val = parseNumeric(await res.text());
+          if (val !== null) return val;
+        }
+      } catch {
+        // fallback to proxy
+      }
+    }
+
     try {
-      const res = await fetch(`/stats/nbrTotalEcoute/${trackingIdSong}`);
+      const res = await authFetch(path, { headers: { accept: '*/*' } });
+      if (res.ok) {
+        const val = parseNumeric(await res.text());
+        if (val !== null) return val;
+      }
+    } catch {
+      // Fallback to /songEcouter/search/{title}
+    }
+
+    if (titre && titre.trim()) {
+      const records = await this.searchSongListens(titre.trim());
+      const uniqueIds = new Set<string>();
+      records.forEach((rec) => {
+        if (rec.songTrackingId === cleanId) {
+          uniqueIds.add(rec.trackingId);
+        }
+      });
+      return uniqueIds.size;
+    }
+
+    return 0;
+  },
+
+  // ================= SONG ECOUTER (/songEcouter/*) =================
+  // Swagger: POST /songEcouter/register/{trackingIdUser}/{trackingIdSong}
+  async registerSongListen(
+    trackingIdUser: string,
+    trackingIdSong: string
+  ): Promise<{ success: boolean; message: string }> {
+    const cleanUser = (trackingIdUser || '').trim();
+    const cleanSong = (trackingIdSong || '').trim();
+    if (!cleanUser || !cleanSong) {
+      return { success: false, message: 'trackingIdUser et trackingIdSong requis' };
+    }
+
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com'
+    ).replace(/\/$/, '');
+
+    const urlPath = `/songEcouter/register/${encodeURIComponent(cleanUser)}/${encodeURIComponent(cleanSong)}`;
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}${urlPath}`, {
+          method: 'POST',
+          headers: { accept: '*/*' },
+        });
+        if (res.ok) {
+          return { success: true, message: 'Écoute enregistrée ✅' };
+        }
+      } catch (err) {
+        console.warn('Browser direct registerSongListen failed, falling back to proxy', err);
+      }
+    }
+
+    try {
+      const res = await authFetch(urlPath, {
+        method: 'POST',
+        headers: { accept: '*/*' },
+      });
+      if (res.ok) {
+        return { success: true, message: 'Écoute enregistrée ✅' };
+      }
+      const errText = await res.text().catch(() => '');
+      return {
+        success: false,
+        message: errText || `Erreur serveur (HTTP ${res.status})`,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Erreur réseau',
+      };
+    }
+  },
+
+  // Swagger: GET /songEcouter/search/{title}
+  async searchSongListens(title: string): Promise<SongListenRecord[]> {
+    const cleanTitle = (title || '').trim();
+    if (!cleanTitle) return [];
+
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com'
+    ).replace(/\/$/, '');
+
+    const urlPath = `/songEcouter/search/${encodeURIComponent(cleanTitle)}`;
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}${urlPath}`, {
+          headers: { accept: '*/*' },
+        });
+        if (res.ok) {
+          const data = await res.json();
+          return Array.isArray(data) ? data : [];
+        }
+      } catch (err) {
+        console.warn('Browser direct searchSongListens failed, falling back to proxy', err);
+      }
+    }
+
+    try {
+      const res = await authFetch(urlPath, {
+        headers: { accept: '*/*' },
+      });
       if (res.ok) {
         const text = await res.text();
-        try {
-          const json = JSON.parse(text);
-          if (typeof json === 'number') return json;
-          if (typeof json.nbrTotalEcoute === 'number') return json.nbrTotalEcoute;
-          if (typeof json.count === 'number') return json.count;
-        } catch {
-          const parsed = parseInt(text, 10);
-          if (!isNaN(parsed)) return parsed;
-        }
+        if (!text.trim()) return [];
+        const data = JSON.parse(text);
+        return Array.isArray(data) ? data : [];
       }
     } catch {
       // Fallback
     }
-    return 0;
+    return [];
+  },
+
+  // Agrège uniquement les chansons des albums enregistrés et récupère leurs écoutes (/stats/nbrTotalEcoute) & likes (/stats/nbrLikeForOneSong)
+  async getAlbumSongsListenStats(
+    albums: Album[],
+    allSongs: Song[]
+  ): Promise<{
+    items: Array<{
+      song: Song;
+      album: Album;
+      playCount: number;
+      likeCount: number;
+    }>;
+    totalListens: number;
+    totalLikes: number;
+  }> {
+    if (!albums || albums.length === 0) {
+      return { items: [], totalListens: 0, totalLikes: 0 };
+    }
+
+    // Fetch /song/getByAlbum/{id} for each registered album in parallel
+    const perAlbumResults = await Promise.allSettled(
+      albums.map(async (alb) => {
+        const albumId = alb.trackingId || alb.trackingIdAlbum || '';
+        if (!albumId) return { album: alb, songs: [] as Song[] };
+        const fetched = await this.getSongsByAlbum(albumId);
+        const fallbackSongs = allSongs.filter(
+          (s) =>
+            s.albumTrackingId &&
+            (s.albumTrackingId === albumId ||
+              s.albumTrackingId === alb.trackingId ||
+              s.albumTrackingId === alb.trackingIdAlbum)
+        );
+        const combined =
+          fetched.length > 0 ? fetched : alb.songs && alb.songs.length > 0 ? alb.songs : fallbackSongs;
+        return { album: alb, songs: combined };
+      })
+    );
+
+    const songMap = new Map<string, { song: Song; album: Album }>();
+    perAlbumResults.forEach((res) => {
+      if (res.status !== 'fulfilled') return;
+      const { album, songs } = res.value;
+      songs.forEach((s) => {
+        const songId = s.trackingIdSong || s.trackingId || '';
+        if (songId && !songMap.has(songId)) {
+          songMap.set(songId, {
+            song: {
+              ...s,
+              trackingIdSong: songId,
+              trackingId: songId,
+              imageAlbum: s.imageAlbum || album.imageAlbum,
+              albumTrackingId: s.albumTrackingId || album.trackingId || album.trackingIdAlbum,
+            },
+            album,
+          });
+        }
+      });
+    });
+
+    const entries = Array.from(songMap.values());
+    if (entries.length === 0) {
+      return { items: [], totalListens: 0, totalLikes: 0 };
+    }
+
+    // Fetch real listen count (/stats/nbrTotalEcoute/{id}) & like count (/stats/nbrLikeForOneSong/{id}) for each song
+    const statsPerSong = await Promise.all(
+      entries.map(async ({ song, album }) => {
+        const songId = song.trackingIdSong;
+        const [playCount, likeCount] = await Promise.all([
+          this.getSongPlays(songId, song.titre),
+          this.getSongLikesCount(songId),
+        ]);
+        return {
+          song: { ...song, plays: playCount, likes: likeCount },
+          album,
+          playCount,
+          likeCount,
+        };
+      })
+    );
+
+    const totalListens = statsPerSong.reduce((sum, item) => sum + item.playCount, 0);
+    const totalLikes = statsPerSong.reduce((sum, item) => sum + item.likeCount, 0);
+
+    return { items: statsPerSong, totalListens, totalLikes };
+  },
+
+  // ================= HOME CONFIG (NEWS) =================
+  async getHomeConfig(): Promise<HomeConfig> {
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com'
+    ).replace(/\/$/, '');
+
+    const normalize = (data: any): HomeConfig => ({
+      id: typeof data?.id === 'number' ? data.id : undefined,
+      backgroundImageUrl: String(data?.backgroundImageUrl || ''),
+      featuredTitle: String(data?.featuredTitle || ''),
+      featuredSubtitle: String(data?.featuredSubtitle || ''),
+      featuredArtist: String(data?.featuredArtist || ''),
+      featuredImageUrl: String(data?.featuredImageUrl || ''),
+      updatedAt: data?.updatedAt ? String(data.updatedAt) : undefined,
+    });
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}/home/config`, {
+          headers: { accept: 'application/json' },
+        });
+        if (res.ok) {
+          return normalize(await res.json());
+        }
+      } catch (err) {
+        console.warn('Browser direct getHomeConfig failed, falling back to proxy', err);
+      }
+    }
+
+    const res = await authFetch('/home/config', {
+      headers: { accept: 'application/json' },
+    });
+    if (!res.ok) {
+      throw new Error(`Impossible de charger la configuration d'accueil (HTTP ${res.status})`);
+    }
+    return normalize(await res.json());
+  },
+
+  async updateHomeConfig(payload: HomeConfig): Promise<{
+    success: boolean;
+    message: string;
+    config: HomeConfig;
+    origin: 'swagger_real' | 'local_fallback';
+  }> {
+    const bodyPayload: HomeConfig = {
+      backgroundImageUrl: (payload.backgroundImageUrl || '').trim(),
+      featuredTitle: (payload.featuredTitle || '').trim(),
+      featuredSubtitle: (payload.featuredSubtitle || '').trim(),
+      featuredArtist: (payload.featuredArtist || '').trim(),
+      featuredImageUrl: (payload.featuredImageUrl || '').trim(),
+    };
+    if (typeof payload.id === 'number') {
+      bodyPayload.id = payload.id;
+    }
+
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com'
+    ).replace(/\/$/, '');
+
+    const normalize = (data: any): HomeConfig => ({
+      id: typeof data?.id === 'number' ? data.id : payload.id,
+      backgroundImageUrl: String(data?.backgroundImageUrl ?? bodyPayload.backgroundImageUrl),
+      featuredTitle: String(data?.featuredTitle ?? bodyPayload.featuredTitle),
+      featuredSubtitle: String(data?.featuredSubtitle ?? bodyPayload.featuredSubtitle),
+      featuredArtist: String(data?.featuredArtist ?? bodyPayload.featuredArtist),
+      featuredImageUrl: String(data?.featuredImageUrl ?? bodyPayload.featuredImageUrl),
+      updatedAt: data?.updatedAt ? String(data.updatedAt) : new Date().toISOString(),
+    });
+
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}/home/config`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify(bodyPayload),
+        });
+        const text = await res.text();
+        let data: any = {};
+        if (text.trim()) {
+          try {
+            data = JSON.parse(text);
+          } catch {
+            data = { message: text.trim() };
+          }
+        }
+        if (!res.ok) {
+          throw new Error(data.message || data.error || `Erreur serveur (HTTP ${res.status})`);
+        }
+        return {
+          success: true,
+          message: 'Configuration News mise à jour avec succès sur le backend.',
+          config: normalize(data),
+          origin: 'swagger_real',
+        };
+      } catch (err) {
+        if (err instanceof TypeError) {
+          console.warn('Browser direct updateHomeConfig failed, falling back to proxy', err);
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    const res = await authFetch('/home/config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify(bodyPayload),
+    });
+    const isFallback = res.headers.get('X-Backend-Origin') === 'local-mock-fallback';
+    const text = await res.text();
+    let data: any = {};
+    if (text.trim()) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { message: text.trim() };
+      }
+    }
+    if (!res.ok) {
+      throw new Error(data.message || data.error || `Erreur serveur (HTTP ${res.status})`);
+    }
+    return {
+      success: true,
+      message: isFallback
+        ? 'Configuration enregistrée en mode local autonome.'
+        : 'Configuration News mise à jour avec succès sur le backend.',
+      config: normalize(data),
+      origin: isFallback ? 'local_fallback' : 'swagger_real',
+    };
   },
 
   // ================= SWAGGER BACKEND =================
@@ -1072,7 +1628,7 @@ export const api = {
     lastChecked?: string;
   }> {
     try {
-      const res = await fetch('/api/backend/status');
+      const res = await authFetch('/api/backend/status');
       if (res.ok) {
         const data = await res.json();
         const clientMode = localStorage.getItem('backend_client_mode');
@@ -1085,8 +1641,8 @@ export const api = {
       // Fallback
     }
     return {
-      targetUrl: 'https://titan-tune-reset.onrender.com',
-      swaggerUrl: 'https://titan-tune-reset.onrender.com/swagger-ui/index.html',
+      targetUrl: 'https://titan-tune-backend-kd.onrender.com',
+      swaggerUrl: 'https://titan-tune-backend-kd.onrender.com/swagger-ui/index.html',
       isConnected: false,
       mode: 'proxy_with_fallback',
       errorMessage: 'Backend inaccessible',
@@ -1102,12 +1658,111 @@ export const api = {
     swaggerUrl: string;
     mode: 'proxy_with_fallback' | 'proxy_strict' | 'browser_direct' | 'mock';
   }> {
-    const res = await fetch('/api/backend/config', {
+    const res = await authFetch('/api/backend/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     return res.json();
+  },
+
+  // Récupère la spécification OpenAPI directe depuis Swagger (/v3/api-docs)
+  async getSwaggerOpenApiSpec(): Promise<{
+    controllers: Array<{
+      tag: string;
+      endpoints: Array<{
+        method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+        path: string;
+        desc: string;
+        operationId?: string;
+        params?: string[];
+      }>;
+    }>;
+    rawPathsCount: number;
+  }> {
+    const clientMode = localStorage.getItem('backend_client_mode') || 'proxy';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || 'https://titan-tune-backend-kd.onrender.com'
+    ).replace(/\/$/, '');
+
+    let doc: any = null;
+    if (clientMode === 'browser_direct') {
+      try {
+        const res = await authFetch(`${clientTarget}/v3/api-docs`, { headers: { accept: '*/*' } });
+        if (res.ok) doc = await res.json();
+      } catch {
+        // fallback to proxy
+      }
+    }
+
+    if (!doc) {
+      const res = await authFetch('/v3/api-docs', { headers: { accept: '*/*' } });
+      if (res.ok) {
+        doc = await res.json();
+      }
+    }
+
+    if (!doc || !doc.paths) {
+      return { controllers: [], rawPathsCount: 0 };
+    }
+
+    const byTag = new Map<
+      string,
+      Array<{
+        method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+        path: string;
+        desc: string;
+        operationId?: string;
+        params?: string[];
+      }>
+    >();
+
+    let rawPathsCount = 0;
+    for (const [pathStr, methodsObj] of Object.entries<any>(doc.paths)) {
+      for (const [methodKey, op] of Object.entries<any>(methodsObj || {})) {
+        const upperMethod = methodKey.toUpperCase();
+        if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(upperMethod)) continue;
+        rawPathsCount += 1;
+        const tag = (Array.isArray(op?.tags) && op.tags[0]) || 'default';
+        const params = Array.isArray(op?.parameters)
+          ? op.parameters.map((p: any) => `${p.name} (${p.in})`)
+          : [];
+        const desc = op?.summary || op?.description || op?.operationId || pathStr;
+        if (!byTag.has(tag)) byTag.set(tag, []);
+        byTag.get(tag)!.push({
+          method: upperMethod as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+          path: pathStr,
+          desc,
+          operationId: op?.operationId,
+          params,
+        });
+      }
+    }
+
+    const priorityOrder = [
+      'home-config-controller',
+      'stats-controller',
+      'song-ecouter-controller',
+      'song-controller',
+      'album-controller',
+      'playlist-controller',
+      'category-controller',
+      'favorite-controller',
+      'auth-controller',
+    ];
+
+    const controllers = Array.from(byTag.entries())
+      .map(([tag, endpoints]) => ({ tag, endpoints }))
+      .sort((a, b) => {
+        const idxA = priorityOrder.indexOf(a.tag);
+        const idxB = priorityOrder.indexOf(b.tag);
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        return a.tag.localeCompare(b.tag);
+      });
+
+    return { controllers, rawPathsCount };
   },
 };
 

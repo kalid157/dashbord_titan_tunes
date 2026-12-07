@@ -218,7 +218,7 @@ export const AddPlaylistPage: React.FC<AddPlaylistPageProps> = ({
       {createdPlaylist ? (
         <div className="space-y-5 animate-in fade-in duration-200">
           {/* Dossier Header Card */}
-          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-rose-500/10 via-pink-50 to-orange-50/30 border border-rose-200 shadow-sm relative overflow-hidden">
+          <div className="p-4 sm:p-5 rounded-2xl bg-rose-50 border border-rose-200 shadow-sm relative overflow-hidden">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5">
                 <img

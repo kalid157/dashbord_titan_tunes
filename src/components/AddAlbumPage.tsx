@@ -316,7 +316,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
           <button
             type="submit"
             disabled={isLoading}
-            className="w-full py-3.5 rounded-xl bg-gradient-to-r from-[#00BFA6] to-[#008f7d] hover:from-[#00a892] hover:to-[#007a6b] text-white font-bold text-sm transition shadow-md shadow-teal-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+            className="w-full py-3.5 rounded-xl bg-[#00BFA6] hover:bg-[#00a892] text-white font-bold text-sm transition shadow-md shadow-teal-500/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
           >
             {isLoading ? (
               <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />

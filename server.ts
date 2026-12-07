@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import multer from 'multer';
 
@@ -60,7 +61,7 @@ export interface Song {
 // Swagger Backend Target Configuration
 let targetBackendUrl =
   process.env.SWAGGER_BACKEND_URL ||
-  'https://titan-tune-reset.onrender.com';
+  'https://titan-tune-backend-kd.onrender.com';
 let backendMode: 'proxy_with_fallback' | 'proxy_strict' | 'mock' = 'proxy_with_fallback';
 
 export interface Playlist {
@@ -426,6 +427,256 @@ const generateUuid = () => {
 };
 
 // ==========================================
+// ADMIN AUTHENTICATION & SESSION SECURITY
+// ==========================================
+
+const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const revokedTokenIds = new Set<string>();
+
+const DEFAULT_LOGIN_SALT = '674f972f83ea3c23c239c35cb3befadc';
+const DEFAULT_LOGIN_HASH =
+  '68ceff3da82e491719f35e2cfb241085aca20bd92a5c7c000ead252daf38ad879808b8f12637080faf8ce77e233aaffd80ccccc50041c521ccb6ffbd8ead126a';
+const DEFAULT_PASS_SALT = 'c93dc290dad4702cb830223c70df96d6';
+const DEFAULT_PASS_HASH =
+  'c1cf389af868a422c5cca21ef39c85e6d7cdedaa0fbe18f9cfb10423a37074be9b34f7f541e6f0253bfbc0f6e5871a2d22afd85daa7ea7be766ee59763eb068b';
+
+interface LoginAttemptRecord {
+  count: number;
+  resetAt: number;
+}
+const loginAttemptsByIp = new Map<string, LoginAttemptRecord>();
+const MAX_LOGIN_ATTEMPTS = 15;
+const LOGIN_WINDOW_MS = 5 * 60 * 1000;
+
+function timingSafeHexMatch(derivedHex: string, expectedHex: string): boolean {
+  const a = Buffer.from(derivedHex, 'hex');
+  const b = Buffer.from(expectedHex, 'hex');
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function timingSafeSha256Match(input: string, expected: string): boolean {
+  const a = crypto.createHash('sha256').update(input).digest();
+  const b = crypto.createHash('sha256').update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function verifyAdminCredentials(login: string, password: string): boolean {
+  const envLogin = process.env.ADMIN_LOGIN?.trim();
+  const envPassword = process.env.ADMIN_PASSWORD;
+
+  if (envLogin && envPassword) {
+    const loginOk = timingSafeSha256Match(login, envLogin);
+    const passOk = timingSafeSha256Match(password, envPassword);
+    return loginOk && passOk;
+  }
+
+  const loginDerived = crypto.scryptSync(login, DEFAULT_LOGIN_SALT, 64).toString('hex');
+  const passDerived = crypto.scryptSync(password, DEFAULT_PASS_SALT, 64).toString('hex');
+  const loginValid = timingSafeHexMatch(loginDerived, DEFAULT_LOGIN_HASH);
+  const passValid = timingSafeHexMatch(passDerived, DEFAULT_PASS_HASH);
+  return loginValid && passValid;
+}
+
+interface AdminSessionPayload {
+  sub: string;
+  role: 'ADMIN';
+  jti: string;
+  iat: number;
+  exp: number;
+}
+
+function signAdminToken(login: string): { token: string; expiresAt: number } {
+  const now = Date.now();
+  const expiresAt = now + SESSION_TTL_MS;
+  const payload: AdminSessionPayload = {
+    sub: login,
+    role: 'ADMIN',
+    jti: crypto.randomBytes(16).toString('hex'),
+    iat: now,
+    exp: expiresAt,
+  };
+  const encodedPayload = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+  return { token: `${encodedPayload}.${signature}`, expiresAt };
+}
+
+function verifyAdminToken(token: string): AdminSessionPayload | null {
+  const parts = token.split('.');
+  if (parts.length !== 2) return null;
+  const [encodedPayload, signature] = parts;
+  if (!encodedPayload || !signature) return null;
+
+  const expectedSig = crypto
+    .createHmac('sha256', SESSION_SECRET)
+    .update(encodedPayload)
+    .digest('base64url');
+
+  const sigBuf = Buffer.from(signature, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as AdminSessionPayload;
+    if (!parsed || typeof parsed.sub !== 'string' || parsed.role !== 'ADMIN' || !parsed.jti) {
+      return null;
+    }
+    if (typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
+      return null;
+    }
+    if (revokedTokenIds.has(parsed.jti)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function extractBearerToken(req: Request): string | null {
+  const header = req.headers['authorization'];
+  if (!header || typeof header !== 'string') return null;
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
+}
+
+function requireAdminAuth(req: Request, res: Response, next: express.NextFunction) {
+  if (req.method === 'OPTIONS') {
+    return next();
+  }
+  const token = extractBearerToken(req);
+  if (!token) {
+    res.setHeader('X-Auth-Status', 'portal-unauthorized');
+    return res.status(401).json({
+      success: false,
+      authError: true,
+      message: 'Authentification requise pour accéder à cette ressource.',
+    });
+  }
+  const session = verifyAdminToken(token);
+  if (!session) {
+    res.setHeader('X-Auth-Status', 'portal-unauthorized');
+    return res.status(401).json({
+      success: false,
+      authError: true,
+      message: 'Session invalide ou expirée. Veuillez vous reconnecter.',
+    });
+  }
+  (req as Request & { adminUser?: AdminSessionPayload }).adminUser = session;
+  return next();
+}
+
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const attempt = loginAttemptsByIp.get(clientIp);
+  if (attempt && now < attempt.resetAt && attempt.count >= MAX_LOGIN_ATTEMPTS) {
+    return res.status(429).json({
+      success: false,
+      message: 'Trop de tentatives de connexion. Réessayez dans quelques minutes.',
+    });
+  }
+  if (attempt && now >= attempt.resetAt) {
+    loginAttemptsByIp.delete(clientIp);
+  }
+
+  const rawLogin = req.body?.login;
+  const rawPassword = req.body?.password;
+
+  if (typeof rawLogin !== 'string' || typeof rawPassword !== 'string') {
+    return res.status(400).json({
+      success: false,
+      message: 'Identifiant et mot de passe requis.',
+    });
+  }
+
+  const trimmedLogin = rawLogin.trim();
+  if (!trimmedLogin || !rawPassword) {
+    return res.status(400).json({
+      success: false,
+      message: 'Veuillez renseigner votre identifiant et votre mot de passe.',
+    });
+  }
+
+  if (!verifyAdminCredentials(trimmedLogin, rawPassword)) {
+    const current = loginAttemptsByIp.get(clientIp);
+    if (!current || now >= current.resetAt) {
+      loginAttemptsByIp.set(clientIp, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+    } else {
+      current.count += 1;
+    }
+    return res.status(401).json({
+      success: false,
+      message: 'Identifiant ou mot de passe incorrect.',
+    });
+  }
+
+  loginAttemptsByIp.delete(clientIp);
+  const { token, expiresAt } = signAdminToken(trimmedLogin);
+
+  return res.json({
+    success: true,
+    token,
+    expiresAt,
+    user: {
+      login: trimmedLogin,
+      role: 'ADMIN',
+    },
+  });
+});
+
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  const token = extractBearerToken(req);
+  if (token) {
+    const session = verifyAdminToken(token);
+    if (session?.jti) {
+      revokedTokenIds.add(session.jti);
+    }
+  }
+  return res.json({ success: true });
+});
+
+app.get('/api/auth/me', requireAdminAuth, (req: Request, res: Response) => {
+  const adminUser = (req as Request & { adminUser?: AdminSessionPayload }).adminUser;
+  return res.json({
+    authenticated: true,
+    user: {
+      login: adminUser?.sub,
+      role: adminUser?.role,
+    },
+  });
+});
+
+// Protect all admin API, backend control, and Swagger proxy/fallback routes
+app.use(
+  [
+    '/api/backend',
+    '/api/stats',
+    '/song',
+    '/songEcouter',
+    '/playlist',
+    '/album',
+    '/albums',
+    '/notification',
+    '/user',
+    '/categorie',
+    '/categories',
+    '/category',
+    '/stats',
+    '/favoris',
+    '/home',
+    '/v3/api-docs',
+  ],
+  requireAdminAuth
+);
+
+// ==========================================
 // SWAGGER BACKEND PROXY & HEALTHCHECK
 // Target: http://localhost:8081 / http://localhost:8081/swagger-ui/index.html
 // ==========================================
@@ -437,38 +688,36 @@ app.get('/api/backend/status', async (_req: Request, res: Response) => {
   let errorMessage: string | undefined = undefined;
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 4000);
     const tunnelHeaders: Record<string, string> = {
       'bypass-tunnel-reminder': 'true',
       'user-agent': 'localtunnel',
     };
 
-    const pingRes = await fetch(`${targetBackendUrl}/server/ping`, {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const healthRes = await fetch(`${targetBackendUrl}/health`, {
       method: 'GET',
       headers: tunnelHeaders,
       signal: controller.signal,
     }).catch(() => null);
-
     clearTimeout(timeout);
 
-    if (pingRes && (pingRes.status >= 200 && pingRes.status < 400)) {
+    if (healthRes && healthRes.status >= 200 && healthRes.status < 400) {
       isConnected = true;
       latency = Math.round(performance.now() - start);
     } else {
-      // Try /v3/api-docs or /swagger-ui/index.html
       const controller2 = new AbortController();
-      const timeout2 = setTimeout(() => controller2.abort(), 4000);
+      const timeout2 = setTimeout(() => controller2.abort(), 8000);
       const pingDocs = await fetch(`${targetBackendUrl}/swagger-ui/index.html`, {
         headers: tunnelHeaders,
         signal: controller2.signal,
       }).catch(() => null);
       clearTimeout(timeout2);
-      if (pingDocs && (pingDocs.status >= 200 && pingDocs.status < 400)) {
+      if (pingDocs && pingDocs.status >= 200 && pingDocs.status < 400) {
         isConnected = true;
         latency = Math.round(performance.now() - start);
       } else {
-        errorMessage = 'Le backend ne répond pas actuellement sur l\'URL Swagger configurée';
+        errorMessage = "Le backend ne répond pas actuellement sur l'URL Swagger configurée";
       }
     }
   } catch (err: unknown) {
@@ -650,8 +899,8 @@ app.patch(['/song/:trackingId/reset', '/songs/:trackingId/reset'], (req: Request
   });
 });
 
-// Proxy Middleware for /song, /playlist, /album, /albums, /notification, /user, /categorie, /categories, /stats
-app.use(['/song', '/playlist', '/album', '/albums', '/notification', '/user', '/categorie', '/categories', '/category', '/stats'], async (req: Request, res: Response, next) => {
+// Proxy Middleware for /song, /songEcouter, /playlist, /album, /albums, /notification, /user, /categorie, /categories, /stats, /favoris, /home, /v3/api-docs
+app.use(['/song', '/songEcouter', '/playlist', '/album', '/albums', '/notification', '/user', '/categorie', '/categories', '/category', '/stats', '/favoris', '/home', '/v3/api-docs'], async (req: Request, res: Response, next) => {
   if (backendMode === 'mock') {
     return next();
   }
@@ -682,7 +931,7 @@ app.use(['/song', '/playlist', '/album', '/albums', '/notification', '/user', '/
   try {
     const targetUrl = `${targetBackendUrl}${reqPath}`;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    const timeout = setTimeout(() => controller.abort(), 15000);
 
     const forwardHeaders: Record<string, string> = {
       'bypass-tunnel-reminder': 'true',
@@ -691,10 +940,7 @@ app.use(['/song', '/playlist', '/album', '/albums', '/notification', '/user', '/
     if (req.headers['content-type']) {
       forwardHeaders['content-type'] = req.headers['content-type'] as string;
     }
-    if (req.headers['authorization']) {
-      forwardHeaders['authorization'] = req.headers['authorization'] as string;
-    }
-    forwardHeaders['accept'] = (req.headers['accept'] as string) || 'application/json';
+    forwardHeaders['accept'] = (req.headers['accept'] as string) || '*/*';
 
     let bodyData: string | undefined = undefined;
     if (['POST', 'PUT', 'PATCH'].includes(req.method) && req.body && Object.keys(req.body).length > 0) {
@@ -711,25 +957,35 @@ app.use(['/song', '/playlist', '/album', '/albums', '/notification', '/user', '/
     clearTimeout(timeout);
 
     // Target responded! Pipe back exact response from Swagger backend
-    const contentType = response.headers.get('content-type') || 'application/json';
+    const rawText = await response.text();
+    const contentType = response.headers.get('content-type') || '';
     res.status(response.status);
     res.setHeader('X-Backend-Origin', 'Swagger-Live-Backend');
-    res.setHeader('Content-Type', contentType);
+
+    if (response.status === 204 || !rawText.trim()) {
+      return res.end();
+    }
 
     if (contentType.includes('application/json')) {
-      const json = await response.json();
-      // If fetching all albums, enrich with access calculation
-      if ((req.originalUrl.includes('/albums/all') || req.originalUrl.includes('/album/all')) && Array.isArray(json)) {
-        return res.json(enrichAlbumsWithAccess(json));
+      try {
+        const json = JSON.parse(rawText);
+        res.setHeader('Content-Type', contentType);
+        // If fetching all albums, enrich with access calculation
+        if ((req.originalUrl.includes('/albums/all') || req.originalUrl.includes('/album/all')) && Array.isArray(json)) {
+          return res.json(enrichAlbumsWithAccess(json));
+        }
+        // If fetching all songs, enrich with access calculation
+        if ((req.originalUrl.includes('/song/getAll') || req.originalUrl.includes('/song/all')) && Array.isArray(json)) {
+          return res.json(enrichSongsWithAccess(json));
+        }
+        return res.json(json);
+      } catch {
+        res.setHeader('Content-Type', contentType || 'text/plain; charset=utf-8');
+        return res.send(rawText);
       }
-      // If fetching all songs, enrich with access calculation
-      if ((req.originalUrl.includes('/song/getAll') || req.originalUrl.includes('/song/all')) && Array.isArray(json)) {
-        return res.json(enrichSongsWithAccess(json));
-      }
-      return res.json(json);
     } else {
-      const text = await response.text();
-      return res.send(text);
+      if (contentType) res.setHeader('Content-Type', contentType);
+      return res.send(rawText);
     }
   } catch (err: unknown) {
     if (backendMode === 'proxy_strict') {
@@ -1705,38 +1961,129 @@ app.get('/stats/songWithMostLike', (_req: Request, res: Response) => {
 });
 
 // 2. /stats/nbrTotalEcoute/{trackingIdSong} - Nombre total d'écoutes d'une chanson
-// Description: Retourne le nombre total d'écoutes pour une chanson donnée
 app.get('/stats/nbrTotalEcoute/:trackingIdSong', (req: Request, res: Response) => {
   const { trackingIdSong } = req.params;
   const song = songs.find(
     (s) => s.trackingIdSong === trackingIdSong || s.trackingId === trackingIdSong
   );
+  const count = song?.plays !== undefined ? song.plays : 0;
+  return res.json(count);
+});
 
-  const count = song?.plays !== undefined ? song.plays : 142;
+// 3. /stats/nbrLikeForOneSong/{songTrackingId} - Nombre total de likes d'une chanson
+app.get('/stats/nbrLikeForOneSong/:songTrackingId', (req: Request, res: Response) => {
+  const { songTrackingId } = req.params;
+  const song = songs.find(
+    (s) => s.trackingIdSong === songTrackingId || s.trackingId === songTrackingId
+  );
+  const count = song?.likes !== undefined ? song.likes : 0;
+  return res.json(count);
+});
 
-  // Supports both direct number and json payload for broad client compatibility
-  if (req.headers.accept?.includes('text/plain')) {
-    return res.send(String(count));
+// ==========================================
+// SONG ECOUTER ENDPOINTS (Fallback when backend is offline/mock)
+// ==========================================
+interface SongListenEntry {
+  trackingId: string;
+  userTrackingId: string;
+  songTrackingId: string;
+  listenedAt: string;
+}
+const localSongListens: SongListenEntry[] = [];
+
+// POST /songEcouter/register/{trackingIdUser}/{trackingIdSong}
+app.post('/songEcouter/register/:trackingIdUser/:trackingIdSong', (req: Request, res: Response) => {
+  const { trackingIdUser, trackingIdSong } = req.params;
+  if (!trackingIdUser || !trackingIdSong) {
+    return res.status(400).json({ success: false, message: 'trackingIdUser et trackingIdSong sont requis' });
   }
 
-  return res.json({
-    trackingIdSong,
-    titre: song?.titre || '',
-    nbrTotalEcoute: count,
-    count,
-  });
+  const song = songs.find(
+    (s) => s.trackingIdSong === trackingIdSong || s.trackingId === trackingIdSong
+  );
+  if (song) {
+    song.plays = (song.plays || 0) + 1;
+  }
+
+  const entry: SongListenEntry = {
+    trackingId: generateUuid(),
+    userTrackingId: trackingIdUser,
+    songTrackingId: trackingIdSong,
+    listenedAt: new Date().toISOString(),
+  };
+  localSongListens.unshift(entry);
+
+  return res.status(200).end();
+});
+
+// GET /songEcouter/search/{title}
+app.get('/songEcouter/search/:title', (req: Request, res: Response) => {
+  const titleQuery = (req.params.title || '').toLowerCase();
+  const matchingSongIds = new Set(
+    songs
+      .filter((s) => s.titre.toLowerCase().includes(titleQuery))
+      .map((s) => s.trackingIdSong || s.trackingId)
+      .filter(Boolean)
+  );
+
+  const matched = localSongListens.filter((l) => matchingSongIds.has(l.songTrackingId));
+  return res.json(matched);
+});
+
+// GET /song/getByAlbum/{trackingIdAlbum} fallback
+app.get('/song/getByAlbum/:trackingIdAlbum', (req: Request, res: Response) => {
+  const { trackingIdAlbum } = req.params;
+  const matched = songs.filter((s) => s.albumTrackingId === trackingIdAlbum);
+  return res.json(matched);
+});
+
+// ==========================================
+// HOME CONFIG (NEWS) ENDPOINTS (Fallback when backend is offline/mock)
+// ==========================================
+let localHomeConfig = {
+  id: 1,
+  backgroundImageUrl: '',
+  featuredTitle: 'Happier Than Ever',
+  featuredSubtitle: 'New Album',
+  featuredArtist: 'Billie Eilish',
+  featuredImageUrl: '',
+  updatedAt: new Date().toISOString(),
+};
+
+app.get('/home/config', (_req: Request, res: Response) => {
+  return res.json(localHomeConfig);
+});
+
+app.put('/home/config', (req: Request, res: Response) => {
+  const {
+    backgroundImageUrl,
+    featuredTitle,
+    featuredSubtitle,
+    featuredArtist,
+    featuredImageUrl,
+  } = req.body || {};
+
+  localHomeConfig = {
+    ...localHomeConfig,
+    backgroundImageUrl:
+      backgroundImageUrl !== undefined ? String(backgroundImageUrl).trim() : localHomeConfig.backgroundImageUrl,
+    featuredTitle:
+      featuredTitle !== undefined ? String(featuredTitle).trim() : localHomeConfig.featuredTitle,
+    featuredSubtitle:
+      featuredSubtitle !== undefined ? String(featuredSubtitle).trim() : localHomeConfig.featuredSubtitle,
+    featuredArtist:
+      featuredArtist !== undefined ? String(featuredArtist).trim() : localHomeConfig.featuredArtist,
+    featuredImageUrl:
+      featuredImageUrl !== undefined ? String(featuredImageUrl).trim() : localHomeConfig.featuredImageUrl,
+    updatedAt: new Date().toISOString(),
+  };
+
+  return res.json(localHomeConfig);
 });
 
 // /api/stats (General Dashboard aggregation)
 app.get('/api/stats', (_req: Request, res: Response) => {
-  const totalPlays = songs.reduce((acc, s) => acc + (s.plays || 0), 0);
-
-  let mostLiked = songs.find(
-    (s) => s.titre.toLowerCase().includes('bad-boy') || s.titre.toLowerCase().includes('aya')
-  );
-  if (!mostLiked && songs.length > 0) {
-    mostLiked = songs.reduce((prev, curr) => ((curr.likes || 0) > (prev.likes || 0) ? curr : prev), songs[0]);
-  }
+  const totalPlays = localSongListens.length;
 
   return res.json({
     songsCount: songs.length,
@@ -1747,8 +2094,8 @@ app.get('/api/stats', (_req: Request, res: Response) => {
     notificationsCount: notifications.length,
     totalPlays,
     mostLikedSong: {
-      titre: mostLiked?.titre || 'Bad-Boy-feat.Aya-Nakamura',
-      total_liked: mostLiked?.likes || mostLiked?.total_liked || 1,
+      titre: 'Chargement depuis Swagger...',
+      total_liked: 0,
     },
   });
 });

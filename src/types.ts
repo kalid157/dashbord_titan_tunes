@@ -89,6 +89,13 @@ export interface SongPlaysStat {
   nbrTotalEcoute: number;
 }
 
+export interface SongListenRecord {
+  trackingId: string;
+  userTrackingId: string;
+  songTrackingId: string;
+  listenedAt: string;
+}
+
 export interface DashboardStats {
   songsCount: number;
   playlistsCount: number;
@@ -98,6 +105,16 @@ export interface DashboardStats {
   notificationsCount: number;
   totalPlays: number;
   mostLikedSong?: MostLikedSong;
+}
+
+export interface HomeConfig {
+  id?: number;
+  backgroundImageUrl: string;
+  featuredTitle: string;
+  featuredSubtitle: string;
+  featuredArtist: string;
+  featuredImageUrl: string;
+  updatedAt?: string;
 }
 
 export interface BackendConfig {
@@ -112,6 +129,7 @@ export interface BackendConfig {
 
 export type AdminRoute =
   | 'dashboard'
+  | 'news'
   | 'add_song'
   | 'add_album'
   | 'add_playlist'

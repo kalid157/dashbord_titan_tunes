@@ -1,2 +1,1 @@
-//export const API_BASE_URL = '';
-export const API_BASE_URL = 'http://localhost:8081';
+export const API_BASE_URL = 'https://titan-tune-backend-kd.onrender.com';

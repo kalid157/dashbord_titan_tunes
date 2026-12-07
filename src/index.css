@@ -104,3 +104,20 @@ html.dark .shadow-sm {
 .animate-slide-up {
   animation: slideUp 0.3s ease-out;
 }
+
+@keyframes marqueeRtl {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.animate-marquee-rtl {
+  display: inline-block;
+  white-space: nowrap;
+  min-width: 100%;
+  animation: marqueeRtl 8s linear infinite;
+}
+

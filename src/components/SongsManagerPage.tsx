@@ -26,6 +26,7 @@ import {
   ChevronLeft,
   ChevronRight,
   TrendingUp,
+  Heart,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Song, Playlist, Album, Category } from '../types';
@@ -67,6 +68,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
   const [editingSong, setEditingSong] = useState<Song | null>(null);
   const [audioUpdatingSong, setAudioUpdatingSong] = useState<Song | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Song | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const [songPlaylistsModal, setSongPlaylistsModal] = useState<{
     song: Song;
@@ -90,6 +92,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
   const [isUpdatingAudio, setIsUpdatingAudio] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [songPlaysMap, setSongPlaysMap] = useState<Record<string, number>>({});
+  const [songLikesMap, setSongLikesMap] = useState<Record<string, number>>({});
   const [loadingPlaysId, setLoadingPlaysId] = useState<string | null>(null);
 
   const handleCopy = (text: string, id: string) => {
@@ -196,29 +199,39 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
   };
 
   const handleDeleteConfirm = async () => {
-    if (!deleteTarget) return;
+    if (!deleteTarget || isDeleting) return;
+    const targetId = deleteTarget.trackingIdSong || deleteTarget.trackingId || '';
+    setIsDeleting(true);
     setStatusMsg(null);
     try {
       // Calls Swagger: DELETE /song/delete/{trackingIdSong}
-      const res = await api.deleteSong(deleteTarget.trackingIdSong);
+      const res = await api.deleteSong(targetId);
       if (res.success) {
-        onSongDeleted(deleteTarget.trackingIdSong);
+        onSongDeleted(targetId);
         setStatusMsg({ text: `Chanson "${deleteTarget.titre}" supprimée avec succès ✅`, type: 'success' });
         setDeleteTarget(null);
       } else {
         setStatusMsg({ text: res.message || 'Erreur lors de la suppression', type: 'error' });
+        setDeleteTarget(null);
       }
     } catch (err: unknown) {
       setStatusMsg({ text: err instanceof Error ? err.message : 'Erreur réseau', type: 'error' });
+      setDeleteTarget(null);
+    } finally {
+      setIsDeleting(false);
     }
   };
 
   const handleRefreshPlays = async (trackingIdSong: string) => {
     setLoadingPlaysId(trackingIdSong);
     try {
-      // Calls Swagger: GET /stats/nbrTotalEcoute/{trackingIdSong}
-      const count = await api.getSongPlays(trackingIdSong);
+      // Calls Swagger: GET /stats/nbrTotalEcoute/{trackingIdSong} & GET /stats/nbrLikeForOneSong/{songTrackingId}
+      const [count, likes] = await Promise.all([
+        api.getSongPlays(trackingIdSong),
+        api.getSongLikesCount(trackingIdSong),
+      ]);
       setSongPlaysMap((prev) => ({ ...prev, [trackingIdSong]: count }));
+      setSongLikesMap((prev) => ({ ...prev, [trackingIdSong]: likes }));
     } catch (err) {
       console.error(err);
     } finally {
@@ -326,7 +339,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
 
       {/* Quick Playback Bar (Tout écouter, Lecture aléatoire) */}
       {filteredSongs.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-gradient-to-r from-orange-50/80 to-amber-50/80 rounded-2xl border border-orange-200/60 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-orange-50 rounded-2xl border border-orange-200/60 text-xs">
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -428,6 +441,10 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                 songPlaysMap[song.trackingIdSong] !== undefined
                   ? songPlaysMap[song.trackingIdSong]
                   : song.plays || 0;
+              const currentLikes =
+                songLikesMap[song.trackingIdSong] !== undefined
+                  ? songLikesMap[song.trackingIdSong]
+                  : song.likes || 0;
 
               return (
                 <div
@@ -445,14 +462,19 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                   </div>
 
                   {/* Artwork & Play button */}
-                  <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 mb-2 group/thumb shadow-2xs">
+                  <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#FFFFFF] dark:bg-gray-900 mb-2 group/thumb shadow-2xs border border-gray-100 dark:border-gray-800">
                     <img
-                      src={song.imageAlbum}
+                      src={song.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
                       alt={song.titre}
-                      className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
+                      className={`w-full h-full group-hover/thumb:scale-105 transition-transform duration-300 ${
+                        !song.imageAlbum || song.imageAlbum.includes('titan-t')
+                          ? 'object-contain p-3 bg-[#FFFFFF]'
+                          : 'object-cover'
+                      }`}
                       onError={(e) => {
-                        (e.target as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=300&q=80';
+                        const img = e.target as HTMLImageElement;
+                        img.src = '/assets/aistudio/titan-t_5e7aeea7.png';
+                        img.className = 'w-full h-full object-contain p-3 bg-[#FFFFFF] group-hover/thumb:scale-105 transition-transform duration-300';
                       }}
                     />
                     <button
@@ -484,18 +506,24 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                     </p>
                   </div>
 
-                  {/* Bottom Metatag (Exactement le style coloré du bas de carte du screenshot) */}
-                  <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-between">
-                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 truncate">
-                      <TrendingUp size={11} className="shrink-0 text-emerald-500" />
-                      <span className="truncate">{currentPlays.toLocaleString()} écoutes</span>
+                  {/* Bottom Metatag */}
+                  <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-2 min-w-0 truncate">
+                      <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 truncate">
+                        <TrendingUp size={11} className="shrink-0 text-emerald-500" />
+                        <span>{currentPlays.toLocaleString()}</span>
+                      </span>
+                      <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-0.5 shrink-0">
+                        <Heart size={10} className="text-rose-500" fill={currentLikes > 0 ? 'currentColor' : 'none'} />
+                        <span>{currentLikes.toLocaleString()}</span>
+                      </span>
                     </div>
 
                     <button
                       type="button"
                       onClick={() => handleRefreshPlays(song.trackingIdSong)}
-                      className="text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 p-0.5 transition"
-                      title="Actualiser les écoutes"
+                      className="text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 p-0.5 transition shrink-0"
+                      title="Actualiser écoutes et likes depuis Swagger"
                     >
                       <RefreshCw size={10} className={loadingPlaysId === song.trackingIdSong ? 'animate-spin' : ''} />
                     </button>
@@ -611,78 +639,89 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
         /* VUE LISTE ALTERNATIVE AVEC PAGINATION                    */
         /* ======================================================== */
         <div className="space-y-2">
-          {paginatedSongs.map((song) => {
-            const currentPlays =
-              songPlaysMap[song.trackingIdSong] !== undefined
-                ? songPlaysMap[song.trackingIdSong]
-                : song.plays || 0;
+            {paginatedSongs.map((song) => {
+              const currentPlays =
+                songPlaysMap[song.trackingIdSong] !== undefined
+                  ? songPlaysMap[song.trackingIdSong]
+                  : song.plays || 0;
+              const currentLikes =
+                songLikesMap[song.trackingIdSong] !== undefined
+                  ? songLikesMap[song.trackingIdSong]
+                  : song.likes || 0;
 
-            return (
-              <div
-                key={song.trackingIdSong}
-                className="p-3 bg-white dark:bg-[#111827] rounded-xl border border-gray-150 dark:border-gray-800 shadow-xs hover:border-orange-200 dark:hover:border-orange-500/40 transition flex items-center gap-3 group flex-wrap sm:flex-nowrap"
-              >
-                {/* Play / Artwork */}
-                <div className="relative shrink-0 w-12 h-12 rounded-lg overflow-hidden group/img">
-                  <img
-                    src={song.imageAlbum}
-                    alt={song.titre}
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=150&q=80';
-                    }}
-                  />
-                  <button
-                    onClick={() => onPlaySong(song)}
-                    className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-90 group-hover/img:opacity-100 text-white transition cursor-pointer"
-                    title="Écouter"
-                  >
-                    <Play size={18} fill="white" />
-                  </button>
-                </div>
-
-                {/* Title & Metadata */}
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">{song.titre}</h4>
-                    {showEndpoints ? (
-                      <button
-                        onClick={() => handleCopy(song.trackingIdSong, song.trackingIdSong)}
-                        className="text-[10px] text-gray-500 hover:text-orange-600 font-mono bg-gray-50 dark:bg-gray-800 hover:bg-orange-50 px-1.5 py-0.5 rounded border border-gray-200 dark:border-gray-700 shrink-0 flex items-center gap-1 transition cursor-pointer"
-                        title="Copier le trackingIdSong"
-                      >
-                        <span>{song.trackingIdSong}</span>
-                        {copiedId === song.trackingIdSong ? (
-                          <Check size={10} className="text-emerald-600" />
-                        ) : (
-                          <Copy size={10} />
-                        )}
-                      </button>
-                    ) : null}
-                    {song.nomCategorie && (
-                      <span className="text-[10px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-800 flex items-center gap-0.5">
-                        <Tag size={9} />
-                        {song.nomCategorie}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">{song.artiste}</p>
-                  <div className="flex items-center gap-2 mt-1 text-[10px] text-gray-400 flex-wrap">
-                    <span className="text-[#FF8A00] font-medium">{song.genre || song.nomCategorie || 'Musique'}</span>
-                    <span>•</span>
-                    <span>{song.duree || '3:20'}</span>
-                    <span>•</span>
+              return (
+                <div
+                  key={song.trackingIdSong}
+                  className="p-3 bg-white dark:bg-[#111827] rounded-xl border border-gray-150 dark:border-gray-800 shadow-xs hover:border-orange-200 dark:hover:border-orange-500/40 transition flex items-center gap-3 group flex-wrap sm:flex-nowrap"
+                >
+                  {/* Play / Artwork */}
+                  <div className="relative shrink-0 w-12 h-12 rounded-lg overflow-hidden group/img bg-[#FFFFFF]">
+                    <img
+                      src={song.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
+                      alt={song.titre}
+                      className={`w-full h-full ${
+                        !song.imageAlbum || song.imageAlbum.includes('titan-t')
+                          ? 'object-contain p-1.5 bg-[#FFFFFF]'
+                          : 'object-cover'
+                      }`}
+                      onError={(e) => {
+                        const img = e.target as HTMLImageElement;
+                        img.src = '/assets/aistudio/titan-t_5e7aeea7.png';
+                        img.className = 'w-full h-full object-contain p-1.5 bg-[#FFFFFF]';
+                      }}
+                    />
                     <button
-                      onClick={() => handleRefreshPlays(song.trackingIdSong)}
-                      className="flex items-center gap-1 text-purple-600 dark:text-purple-400 font-medium bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 rounded border border-purple-100 dark:border-purple-800 transition cursor-pointer"
+                      onClick={() => onPlaySong(song)}
+                      className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-90 group-hover/img:opacity-100 text-white transition cursor-pointer"
+                      title="Écouter"
                     >
-                      <Headphones size={9} />
-                      <span>{currentPlays} écoutes</span>
-                      {loadingPlaysId === song.trackingIdSong && <RefreshCw size={8} className="animate-spin" />}
+                      <Play size={18} fill="#FF8A00" className="text-[#FF8A00]" />
                     </button>
                   </div>
-                </div>
+
+                  {/* Title & Metadata */}
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">{song.titre}</h4>
+                      {showEndpoints ? (
+                        <button
+                          onClick={() => handleCopy(song.trackingIdSong, song.trackingIdSong)}
+                          className="text-[10px] text-gray-500 hover:text-orange-600 font-mono bg-gray-50 dark:bg-gray-800 hover:bg-orange-50 px-1.5 py-0.5 rounded border border-gray-200 dark:border-gray-700 shrink-0 flex items-center gap-1 transition cursor-pointer"
+                          title="Copier le trackingIdSong"
+                        >
+                          <span>{song.trackingIdSong}</span>
+                          {copiedId === song.trackingIdSong ? (
+                            <Check size={10} className="text-emerald-600" />
+                          ) : (
+                            <Copy size={10} />
+                          )}
+                        </button>
+                      ) : null}
+                      {song.nomCategorie && (
+                        <span className="text-[10px] font-medium bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-1.5 py-0.5 rounded border border-amber-200 dark:border-amber-800 flex items-center gap-0.5">
+                          <Tag size={9} />
+                          {song.nomCategorie}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mt-0.5">{song.artiste}</p>
+                    <div className="flex items-center gap-2 mt-1 text-[10px] text-gray-400 flex-wrap">
+                      <span className="text-[#FF8A00] font-medium">{song.genre || song.nomCategorie || 'Musique'}</span>
+                      <span>•</span>
+                      <span>{song.duree || '3:20'}</span>
+                      <span>•</span>
+                      <button
+                        onClick={() => handleRefreshPlays(song.trackingIdSong)}
+                        className="flex items-center gap-1.5 text-purple-600 dark:text-purple-400 font-medium bg-purple-50 dark:bg-purple-950/40 px-1.5 py-0.5 rounded border border-purple-100 dark:border-purple-800 transition cursor-pointer"
+                      >
+                        <Headphones size={9} />
+                        <span>{currentPlays} écoutes</span>
+                        <Heart size={9} className="text-rose-500" fill={currentLikes > 0 ? 'currentColor' : 'none'} />
+                        <span className="text-rose-600 dark:text-rose-400">{currentLikes} likes</span>
+                        {loadingPlaysId === song.trackingIdSong && <RefreshCw size={8} className="animate-spin" />}
+                      </button>
+                    </div>
+                  </div>
 
                 {/* Action Buttons */}
                 <div className="flex items-center gap-1 shrink-0 ml-auto sm:ml-0">
@@ -1001,22 +1040,28 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
               </p>
               <div className="p-2 bg-gray-50 rounded-xl font-mono text-[10px] text-gray-600 text-left border">
                 <p className="font-bold text-gray-700">Endpoint Swagger :</p>
-                <p className="break-all text-red-700">DELETE /song/delete/{deleteTarget.trackingIdSong}</p>
+                <p className="break-all text-red-700">
+                  DELETE /song/delete/{deleteTarget.trackingIdSong || deleteTarget.trackingId}
+                </p>
               </div>
             </div>
 
             <div className="flex gap-2">
               <button
+                type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="flex-1 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl"
+                disabled={isDeleting}
+                className="flex-1 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl disabled:opacity-50"
               >
                 Annuler
               </button>
               <button
+                type="button"
                 onClick={handleDeleteConfirm}
-                className="flex-1 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-xs"
+                disabled={isDeleting}
+                className="flex-1 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-xs disabled:opacity-50"
               >
-                Confirmer suppression
+                {isDeleting ? 'Suppression...' : 'Confirmer suppression'}
               </button>
             </div>
           </div>

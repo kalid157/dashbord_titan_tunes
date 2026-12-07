@@ -1,12 +1,11 @@
-import React, { useState, useEffect } from 'react';
-import { AdminRoute, DashboardStats, BackendConfig, Song, Artist } from '../types';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { AdminRoute, DashboardStats, BackendConfig, Song, Album, Artist, SongListenRecord } from '../types';
 import {
   Music,
   Disc,
   ListPlus,
   BellRing,
   ChevronRight,
-  LayoutDashboard,
   Layers,
   Terminal,
   Radio,
@@ -27,6 +26,9 @@ import {
   Zap,
   ChevronLeft,
   LayoutGrid,
+  Search,
+  History,
+  Newspaper,
 } from 'lucide-react';
 import { api } from '../services/api';
 
@@ -36,6 +38,7 @@ interface AdminDashboardProps {
   backendConfig?: BackendConfig;
   onOpenSwaggerSettings?: () => void;
   songs?: Song[];
+  albums?: Album[];
   artists?: Artist[];
   onPlaySong?: (song: Song) => void;
   showEndpoints?: boolean;
@@ -47,23 +50,125 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   backendConfig,
   onOpenSwaggerSettings,
   songs = [],
+  albums = [],
   artists = [],
   onPlaySong,
   showEndpoints = false,
 }) => {
+  // Chansons appartenant uniquement aux albums enregistrés
+  const registeredAlbumSongs = useMemo(() => {
+    if (!albums || albums.length === 0) return [];
+    const albumById = new Map<string, Album>();
+    albums.forEach((alb) => {
+      const id = alb.trackingId || alb.trackingIdAlbum || '';
+      if (id) albumById.set(id, alb);
+    });
+
+    const seen = new Set<string>();
+    const list: Array<Song & { albumTitle: string; albumCover: string }> = [];
+
+    // Collect from album.songs first, then songs matching albumTrackingId
+    albums.forEach((alb) => {
+      const albId = alb.trackingId || alb.trackingIdAlbum || '';
+      const albSongs = (alb.songs && alb.songs.length > 0)
+        ? alb.songs
+        : songs.filter(
+            (s) =>
+              s.albumTrackingId &&
+              (s.albumTrackingId === albId ||
+                s.albumTrackingId === alb.trackingId ||
+                s.albumTrackingId === alb.trackingIdAlbum)
+          );
+      albSongs.forEach((s) => {
+        const sid = s.trackingIdSong || s.trackingId || '';
+        if (sid && !seen.has(sid)) {
+          seen.add(sid);
+          list.push({
+            ...s,
+            trackingIdSong: sid,
+            trackingId: sid,
+            albumTitle: alb.titreAlbum || 'Album',
+            albumCover: s.imageAlbum || alb.imageAlbum || '',
+          });
+        }
+      });
+    });
+
+    songs.forEach((s) => {
+      const sid = s.trackingIdSong || s.trackingId || '';
+      if (!sid || seen.has(sid) || !s.albumTrackingId) return;
+      const alb = albumById.get(s.albumTrackingId);
+      if (alb) {
+        seen.add(sid);
+        list.push({
+          ...s,
+          trackingIdSong: sid,
+          trackingId: sid,
+          albumTitle: alb.titreAlbum || 'Album',
+          albumCover: s.imageAlbum || alb.imageAlbum || '',
+        });
+      }
+    });
+
+    return list;
+  }, [albums, songs]);
+
+  // Utilisateurs valides (exclut les anciens IDs factices quand les utilisateurs réels sont chargés)
+  const validListenUsers = useMemo(() => {
+    const real = artists.filter(
+      (a) => a.trackingId && a.trackingId !== '3fa85f64-5717-4562-b3fc-2c963f66afa6'
+    );
+    return real.length > 0 ? real : artists;
+  }, [artists]);
+
   const [mostLiked, setMostLiked] = useState<{ titre: string; total_liked: number }>({
-    titre: stats.mostLikedSong?.titre || 'Bad-Boy-feat.Aya-Nakamura',
-    total_liked: stats.mostLikedSong?.total_liked || 1,
+    titre: stats.mostLikedSong?.titre || 'Aucun titre',
+    total_liked: stats.mostLikedSong?.total_liked || 0,
   });
   const [loadingMostLiked, setLoadingMostLiked] = useState(false);
   const [mostLikedSuccess, setMostLikedSuccess] = useState(false);
 
-  // /stats/nbrTotalEcoute tester state
-  const [selectedSongForPlays, setSelectedSongForPlays] = useState<string>(
-    songs[0]?.trackingIdSong || '162b7252-f615-42bf-8a70-93c480ff6482'
-  );
-  const [testedPlays, setTestedPlays] = useState<{ trackingIdSong: string; count: number } | null>(null);
+  useEffect(() => {
+    if (stats.mostLikedSong?.titre) {
+      setMostLiked({
+        titre: stats.mostLikedSong.titre,
+        total_liked: stats.mostLikedSong.total_liked || 0,
+      });
+    }
+  }, [stats.mostLikedSong]);
+
+  // Compteur d'écoutes & likes par chanson (albums enregistrés uniquement)
+  const [selectedSongForPlays, setSelectedSongForPlays] = useState<string>('');
+  const [testedPlays, setTestedPlays] = useState<{
+    trackingIdSong: string;
+    count: number;
+    likes: number;
+  } | null>(null);
   const [loadingPlays, setLoadingPlays] = useState(false);
+
+  // Agrégation réelle par chanson des albums enregistrés : écoutes & likes
+  const [albumListenItems, setAlbumListenItems] = useState<
+    Array<{ song: Song; album: Album; playCount: number; likeCount: number }>
+  >([]);
+  const [totalAlbumListens, setTotalAlbumListens] = useState<number>(stats.totalPlays || 0);
+  const [totalAlbumLikes, setTotalAlbumLikes] = useState<number>(0);
+  const [loadingAlbumListens, setLoadingAlbumListens] = useState(false);
+
+  // /songEcouter/search/{title} & /songEcouter/register/{user}/{song} state
+  const [listenSearchTitle, setListenSearchTitle] = useState('');
+  const [listenSearchResults, setListenSearchResults] = useState<SongListenRecord[]>([]);
+  const [hasSearchedListens, setHasSearchedListens] = useState(false);
+  const [loadingListenSearch, setLoadingListenSearch] = useState(false);
+  const [selectedUserForListen, setSelectedUserForListen] = useState<string>(
+    validListenUsers.find((a) => a.role === 'CLIENT')?.trackingId ||
+      validListenUsers[0]?.trackingId ||
+      '11111111-1111-1111-1111-111111111111'
+  );
+  const [registeringListen, setRegisteringListen] = useState(false);
+  const [listenRegisterFeedback, setListenRegisterFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   // Pagination for Catalogue Complet (2 rows of 6 cards = 12 items)
   const [dashboardSongsPage, setDashboardSongsPage] = useState(1);
@@ -74,11 +179,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     dashboardSongsPage * songsPerPage
   );
 
-  const fetchMostLiked = async () => {
+  const loadAlbumListenStats = useCallback(async () => {
+    if (!albums || albums.length === 0) {
+      setAlbumListenItems([]);
+      setTotalAlbumListens(0);
+      setTotalAlbumLikes(0);
+      return;
+    }
+    setLoadingAlbumListens(true);
+    try {
+      const res = await api.getAlbumSongsListenStats(albums, songs);
+      setAlbumListenItems(res.items);
+      setTotalAlbumListens(res.totalListens);
+      setTotalAlbumLikes(res.totalLikes);
+    } catch (err) {
+      console.error('Erreur calcul écoutes/likes albums:', err);
+    } finally {
+      setLoadingAlbumListens(false);
+    }
+  }, [albums, songs]);
+
+  const fetchMostLiked = useCallback(async () => {
+    const candidates = registeredAlbumSongs.length > 0 ? registeredAlbumSongs : songs;
+    if (candidates.length === 0) return;
     setLoadingMostLiked(true);
     try {
-      // Calls Swagger: GET /stats/songWithMostLike
-      const data = await api.getSongWithMostLike();
+      const data = await api.getSongWithMostLike(candidates);
       if (data && data.titre) {
         setMostLiked(data);
         setMostLikedSuccess(true);
@@ -89,16 +215,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     } finally {
       setLoadingMostLiked(false);
     }
-  };
+  }, [registeredAlbumSongs, songs]);
 
   const handleTestPlays = async (uuidToTest?: string) => {
     const targetUuid = uuidToTest || selectedSongForPlays;
     if (!targetUuid) return;
     setLoadingPlays(true);
     try {
-      // Calls Swagger: GET /stats/nbrTotalEcoute/{trackingIdSong}
-      const count = await api.getSongPlays(targetUuid);
-      setTestedPlays({ trackingIdSong: targetUuid, count });
+      const matched = registeredAlbumSongs.find((s) => s.trackingIdSong === targetUuid);
+      const [count, likes] = await Promise.all([
+        api.getSongPlays(targetUuid, matched?.titre),
+        api.getSongLikesCount(targetUuid),
+      ]);
+      setTestedPlays({ trackingIdSong: targetUuid, count, likes });
     } catch (err) {
       console.error(err);
     } finally {
@@ -106,20 +235,105 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     }
   };
 
+  const handleSearchListens = async (titleOverride?: string) => {
+    const query = (titleOverride ?? listenSearchTitle).trim();
+    if (!query) return;
+    if (titleOverride !== undefined) setListenSearchTitle(titleOverride);
+    setLoadingListenSearch(true);
+    try {
+      const results = await api.searchSongListens(query);
+      const allowedSongIds = new Set(registeredAlbumSongs.map((s) => s.trackingIdSong));
+      const filtered = results.filter((rec) => allowedSongIds.has(rec.songTrackingId));
+      setListenSearchResults(filtered);
+      setHasSearchedListens(true);
+    } catch (err) {
+      console.error(err);
+      setListenSearchResults([]);
+      setHasSearchedListens(true);
+    } finally {
+      setLoadingListenSearch(false);
+    }
+  };
+
+  const handleRegisterListenManual = async () => {
+    const songId = selectedSongForPlays || registeredAlbumSongs[0]?.trackingIdSong;
+    const userId =
+      selectedUserForListen ||
+      validListenUsers.find((a) => a.role === 'CLIENT')?.trackingId ||
+      validListenUsers[0]?.trackingId ||
+      '11111111-1111-1111-1111-111111111111';
+    if (!songId || !userId) return;
+
+    setRegisteringListen(true);
+    setListenRegisterFeedback(null);
+    try {
+      const res = await api.registerSongListen(userId, songId);
+      setListenRegisterFeedback({ ok: res.success, text: res.message });
+      if (res.success) {
+        await Promise.all([
+          handleTestPlays(songId),
+          loadAlbumListenStats(),
+          listenSearchTitle.trim() ? handleSearchListens(listenSearchTitle) : Promise.resolve(),
+        ]);
+      }
+    } catch (err) {
+      setListenRegisterFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : "Erreur d'enregistrement",
+      });
+    } finally {
+      setRegisteringListen(false);
+    }
+  };
+
   useEffect(() => {
     fetchMostLiked();
-  }, []);
+  }, [fetchMostLiked]);
+
+  useEffect(() => {
+    loadAlbumListenStats();
+  }, [loadAlbumListenStats]);
+
+  useEffect(() => {
+    if (
+      registeredAlbumSongs.length > 0 &&
+      !registeredAlbumSongs.some((s) => s.trackingIdSong === selectedSongForPlays)
+    ) {
+      setSelectedSongForPlays(registeredAlbumSongs[0].trackingIdSong);
+    }
+  }, [registeredAlbumSongs, selectedSongForPlays]);
+
+  useEffect(() => {
+    if (
+      validListenUsers.length > 0 &&
+      !validListenUsers.some((a) => a.trackingId === selectedUserForListen)
+    ) {
+      const clientOrFirst =
+        validListenUsers.find((a) => a.role === 'CLIENT') || validListenUsers[0];
+      if (clientOrFirst?.trackingId) {
+        setSelectedUserForListen(clientOrFirst.trackingId);
+      }
+    }
+  }, [validListenUsers, selectedUserForListen]);
+
+  const handlePlayAlbumSong = (song: Song) => {
+    if (onPlaySong) onPlaySong(song);
+    setTimeout(() => {
+      loadAlbumListenStats();
+    }, 800);
+  };
+
   return (
     <div className="space-y-6 pb-20 animate-in fade-in duration-200">
-      {/* Flutter Header Banner with Gradient */}
-      <div className="p-5 md:p-6 rounded-2xl bg-gradient-to-r from-[#FF8A00] to-[#E8A23F] text-white shadow-lg shadow-orange-500/15 relative overflow-hidden">
-        {/* Subtle decorative circles */}
-        <div className="absolute -right-6 -bottom-6 w-32 h-32 bg-white/10 rounded-full blur-xl pointer-events-none" />
-        <div className="absolute right-12 -top-8 w-24 h-24 bg-white/10 rounded-full blur-lg pointer-events-none" />
-
+      {/* Header Banner (Solid Color - No Gradient) */}
+      <div className="p-5 md:p-6 rounded-2xl bg-[#FF8A00] text-white shadow-lg shadow-orange-500/15 relative overflow-hidden">
         <div className="flex items-center gap-4 relative z-10">
-          <div className="w-14 h-14 rounded-2xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0 border border-white/20">
-            <LayoutDashboard className="text-white" size={32} />
+          <div className="h-14 px-3 rounded-2xl bg-[#FFFFFF] flex items-center justify-center shrink-0 border border-white/30 shadow-xs">
+            <img
+              src="/assets/aistudio/titan_94e3d477.png"
+              alt="Titan"
+              className="h-9 w-auto object-contain"
+            />
           </div>
           <div className="flex-1">
             <h2 className="text-xl md:text-2xl font-bold tracking-tight text-white">
@@ -147,7 +361,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               <div className="flex items-center gap-1.5">
                 <span className="font-bold text-gray-900">Swagger OpenAPI :</span>
                 <span className="font-mono text-gray-500 truncate">
-                  {backendConfig?.swaggerUrl || 'https://titan-tune-reset.onrender.com/swagger-ui/index.html'}
+                  {backendConfig?.swaggerUrl || 'https://titan-tune-backend-kd.onrender.com/swagger-ui/index.html'}
                 </span>
               </div>
               <div className="flex items-center gap-2 mt-0.5 text-[11px]">
@@ -188,7 +402,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
 
             <a
-              href={backendConfig?.swaggerUrl || 'https://titan-tune-reset.onrender.com/swagger-ui/index.html'}
+              href={backendConfig?.swaggerUrl || 'https://titan-tune-backend-kd.onrender.com/swagger-ui/index.html'}
               target="_blank"
               rel="noreferrer"
               className="px-3 py-1.5 rounded-xl bg-[#85EA2D] hover:bg-[#77d526] text-gray-950 font-bold transition flex items-center gap-1 text-xs shadow-xs"
@@ -294,16 +508,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </h3>
           {showEndpoints && (
             <span className="text-[11px] font-mono text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-              GET /stats/songWithMostLike & /stats/nbrTotalEcoute
+              GET /stats/nbrTotalEcoute/{'{trackingIdSong}'} &amp; /stats/nbrLikeForOneSong/{'{songTrackingId}'}
             </span>
           )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {/* CARD 1: Chanson la plus likée */}
-          <div className="bg-gradient-to-br from-rose-500/10 via-pink-50 to-orange-50/40 p-4 rounded-2xl border border-rose-200 shadow-sm relative overflow-hidden flex flex-col justify-between">
-            <div className="absolute top-0 right-0 w-28 h-28 bg-rose-500/10 rounded-full blur-xl pointer-events-none" />
-
+          <div className="bg-rose-50 dark:bg-[#111827] p-4 rounded-2xl border border-rose-200 dark:border-rose-900/50 shadow-sm relative overflow-hidden flex flex-col justify-between">
             <div className="space-y-3 relative z-10">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-500 text-white text-[11px] font-bold shadow-xs">
@@ -314,17 +526,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <button
                   onClick={fetchMostLiked}
                   disabled={loadingMostLiked}
-                  className="p-1 px-2.5 rounded-lg bg-white/80 hover:bg-white text-gray-700 hover:text-rose-600 border border-rose-200 transition text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                  className="p-1 px-2.5 rounded-lg bg-white hover:bg-rose-100 text-gray-700 hover:text-rose-600 border border-rose-200 transition text-[11px] font-medium flex items-center gap-1 cursor-pointer"
                   title="Actualiser la chanson la plus populaire"
                 >
                   <RefreshCw size={11} className={loadingMostLiked ? 'animate-spin' : ''} />
-                  <span>{showEndpoints ? 'Tester /stats/songWithMostLike' : 'Actualiser'}</span>
+                  <span>{showEndpoints ? 'Tester /stats/nbrLikeForOneSong' : 'Actualiser'}</span>
                 </button>
               </div>
 
               <div>
                 {showEndpoints && (
-                  <div className="text-[11px] font-mono text-gray-500">GET /stats/songWithMostLike</div>
+                  <div className="text-[11px] font-mono text-gray-500">GET /stats/nbrLikeForOneSong/{'{songTrackingId}'}</div>
                 )}
                 <h4 className="text-lg font-extrabold text-gray-900 mt-0.5 break-words">
                   {mostLiked.titre}
@@ -347,18 +559,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
             <div className="pt-4 border-t border-rose-200/60 mt-3 flex items-center justify-between gap-2 relative z-10">
               {(() => {
-                const matchedSong = songs.find(
-                  (s) => s.titre.toLowerCase() === mostLiked.titre.toLowerCase() ||
-                         s.titre.toLowerCase().includes(mostLiked.titre.toLowerCase())
+                const matchedSong = registeredAlbumSongs.find(
+                  (s) =>
+                    s.titre.toLowerCase() === mostLiked.titre.toLowerCase() ||
+                    s.titre.toLowerCase().includes(mostLiked.titre.toLowerCase())
                 );
                 return (
                   <>
                     <button
                       onClick={() => {
-                        if (matchedSong && onPlaySong) {
-                          onPlaySong(matchedSong);
-                        } else if (songs[0] && onPlaySong) {
-                          onPlaySong(songs[0]);
+                        if (matchedSong) {
+                          handlePlayAlbumSong(matchedSong);
+                        } else if (registeredAlbumSongs[0]) {
+                          handlePlayAlbumSong(registeredAlbumSongs[0]);
                         }
                       }}
                       className="px-3 py-1.5 rounded-xl bg-gray-900 hover:bg-black text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs"
@@ -379,24 +592,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
           </div>
 
-          {/* CARD 2: Total d'écoutes par chanson */}
-          <div className="bg-gradient-to-br from-purple-500/10 via-purple-50 to-indigo-50/40 p-4 rounded-2xl border border-purple-200 shadow-sm flex flex-col justify-between">
+          {/* CARD 2: Total d'écoutes & likes par chanson (Albums enregistrés uniquement) */}
+          <div className="bg-purple-50 dark:bg-[#111827] p-4 rounded-2xl border border-purple-200 dark:border-purple-900/50 shadow-sm flex flex-col justify-between">
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-600 text-white text-[11px] font-bold shadow-xs">
                   <Headphones size={12} />
-                  <span>Compteur d&apos;écoutes</span>
+                  <span>Écoutes &amp; Likes par chanson</span>
                 </span>
                 {showEndpoints && (
-                  <span className="text-[11px] font-mono text-purple-700 bg-white px-2 py-0.5 rounded-lg border border-purple-200">
-                    /stats/nbrTotalEcoute/{'{uuid}'}
+                  <span className="text-[10px] font-mono text-purple-700 bg-white px-2 py-0.5 rounded-lg border border-purple-200 truncate">
+                    /stats/nbrTotalEcoute &amp; /nbrLikeForOneSong
                   </span>
                 )}
               </div>
 
               <div>
                 <p className="text-xs text-gray-600 mb-1.5 font-medium">
-                  Nombre d&apos;écoutes cumulées pour un titre :
+                  Consulter le total d&apos;écoutes et de likes d&apos;une chanson :
                 </p>
                 <div className="flex gap-2">
                   <select
@@ -407,49 +620,376 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     }}
                     className="flex-1 px-2.5 py-1.5 bg-white rounded-xl border border-purple-200 text-xs font-medium text-gray-900 outline-none focus:border-purple-500"
                   >
-                    {songs.map((s) => (
-                      <option key={s.trackingIdSong} value={s.trackingIdSong}>
-                        {s.titre} - {s.artiste} {showEndpoints ? `(${s.trackingIdSong.slice(0, 8)}...)` : ''}
-                      </option>
-                    ))}
+                    {registeredAlbumSongs.length === 0 ? (
+                      <option value="">Aucune chanson d&apos;album enregistré</option>
+                    ) : (
+                      registeredAlbumSongs.map((s) => (
+                        <option key={s.trackingIdSong} value={s.trackingIdSong}>
+                          {s.titre} ({s.albumTitle})
+                        </option>
+                      ))
+                    )}
                   </select>
                   <button
                     onClick={() => handleTestPlays()}
-                    disabled={loadingPlays}
-                    className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer shadow-xs"
+                    disabled={loadingPlays || registeredAlbumSongs.length === 0}
+                    className="px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer shadow-xs"
                   >
                     {loadingPlays ? <RefreshCw size={12} className="animate-spin" /> : <Zap size={12} />}
-                    <span>{showEndpoints ? 'Tester' : 'Consulter'}</span>
+                    <span>Consulter</span>
                   </button>
                 </div>
               </div>
 
               {testedPlays ? (
-                <div className="p-3 bg-white rounded-xl border border-purple-200 shadow-2xs space-y-1">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs text-gray-500">Écoutes confirmées :</span>
-                    <span className="text-base font-extrabold text-purple-700 font-mono">
-                      {testedPlays.count.toLocaleString()} écoutes
-                    </span>
+                <div className="p-3 bg-white rounded-xl border border-purple-200 shadow-2xs space-y-1.5">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="p-2 rounded-lg bg-purple-50 border border-purple-100 flex items-center justify-between">
+                      <span className="text-[11px] text-gray-600 flex items-center gap-1">
+                        <Headphones size={12} className="text-purple-600" />
+                        Écoutes :
+                      </span>
+                      <span className="text-sm font-extrabold text-purple-700 font-mono">
+                        {testedPlays.count.toLocaleString()}
+                      </span>
+                    </div>
+                    <div className="p-2 rounded-lg bg-rose-50 border border-rose-100 flex items-center justify-between">
+                      <span className="text-[11px] text-gray-600 flex items-center gap-1">
+                        <Heart size={12} className="text-rose-600" fill="currentColor" />
+                        Likes :
+                      </span>
+                      <span className="text-sm font-extrabold text-rose-700 font-mono">
+                        {testedPlays.likes.toLocaleString()}
+                      </span>
+                    </div>
                   </div>
                   {showEndpoints && (
                     <div className="text-[10px] text-gray-400 font-mono truncate">
-                      trackingIdSong: {testedPlays.trackingIdSong}
+                      songTrackingId: {testedPlays.trackingIdSong}
                     </div>
                   )}
                 </div>
               ) : (
-                <div className="p-2.5 bg-white/70 rounded-xl border border-purple-100 text-center text-xs text-gray-500">
-                  {showEndpoints
-                    ? 'Cliquez pour exécuter /stats/nbrTotalEcoute'
-                    : 'Sélectionnez un titre pour vérifier ses écoutes'}
+                <div className="p-2.5 bg-white rounded-xl border border-purple-100 text-center text-xs text-gray-500">
+                  Sélectionnez une chanson pour voir ses écoutes et ses likes
                 </div>
               )}
             </div>
 
-            <div className="pt-3 border-t border-purple-200/60 mt-2 flex items-center justify-between text-[11px] text-purple-800">
-              <span className="font-semibold">Cumul catalogue :</span>
-              <span className="font-bold font-mono">{stats.totalPlays.toLocaleString()} écoutes globales</span>
+            <div className="pt-3 border-t border-purple-200/60 mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-purple-900">
+              <span className="font-semibold">Total albums enregistrés :</span>
+              <div className="flex items-center gap-2">
+                <span className="font-extrabold font-mono text-xs text-purple-700 bg-white px-2.5 py-0.5 rounded-lg border border-purple-200">
+                  {loadingAlbumListens ? '...' : `${totalAlbumListens.toLocaleString()} écoute${totalAlbumListens > 1 ? 's' : ''}`}
+                </span>
+                <span className="font-extrabold font-mono text-xs text-rose-700 bg-white px-2.5 py-0.5 rounded-lg border border-rose-200">
+                  {loadingAlbumListens ? '...' : `${totalAlbumLikes.toLocaleString()} like${totalAlbumLikes > 1 ? 's' : ''}`}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* CARD 3: Écoutes & Likes par chanson (Albums enregistrés uniquement) & Historique /songEcouter/* */}
+        <div className="bg-white dark:bg-[#111827] p-4 rounded-2xl border border-indigo-200 dark:border-indigo-900/60 shadow-sm space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-indigo-600 text-white text-[11px] font-bold shadow-xs">
+                <History size={12} />
+                <span>Écoutes &amp; Likes par chanson (Albums enregistrés)</span>
+              </span>
+              <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 px-2.5 py-0.5 rounded-full border border-indigo-200">
+                Total : {loadingAlbumListens ? '...' : `${totalAlbumListens} écoute${totalAlbumListens > 1 ? 's' : ''}`}
+              </span>
+              <span className="text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200">
+                {loadingAlbumListens ? '...' : `${totalAlbumLikes} like${totalAlbumLikes > 1 ? 's' : ''}`}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {showEndpoints && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                  <span className="text-purple-700 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-200">
+                    GET /stats/nbrTotalEcoute/{'{trackingIdSong}'}
+                  </span>
+                  <span className="text-rose-700 bg-rose-50 px-2 py-0.5 rounded-lg border border-rose-200">
+                    GET /stats/nbrLikeForOneSong/{'{songTrackingId}'}
+                  </span>
+                  <span className="text-blue-700 bg-blue-50 px-2 py-0.5 rounded-lg border border-blue-200">
+                    GET /songEcouter/search/{'{title}'}
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={loadAlbumListenStats}
+                disabled={loadingAlbumListens}
+                className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-semibold flex items-center gap-1 border border-indigo-200 transition cursor-pointer"
+              >
+                <RefreshCw size={11} className={loadingAlbumListens ? 'animate-spin' : ''} />
+                <span>Actualiser les compteurs</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Tableau récapitulatif : Nombre d'écoutes et de likes de chaque chanson des albums enregistrés */}
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden bg-gray-50 dark:bg-gray-900/40">
+            <div className="px-3 py-2 bg-white dark:bg-gray-900 border-b border-gray-200 dark:border-gray-800 flex items-center justify-between text-xs font-semibold text-gray-700 dark:text-gray-200">
+              <span>Nombre d&apos;écoutes et de likes par chanson (albums enregistrés uniquement)</span>
+              <span className="text-[11px] font-mono text-indigo-600">
+                {registeredAlbumSongs.length} titre{registeredAlbumSongs.length > 1 ? 's' : ''} • {albums.length} album{albums.length > 1 ? 's' : ''}
+              </span>
+            </div>
+
+            {loadingAlbumListens && albumListenItems.length === 0 ? (
+              <div className="p-4 text-center text-xs text-gray-500 flex items-center justify-center gap-2">
+                <RefreshCw size={14} className="animate-spin text-indigo-600" />
+                <span>Calcul des écoutes et des likes pour les chansons des albums enregistrés...</span>
+              </div>
+            ) : albumListenItems.length === 0 ? (
+              <div className="p-4 text-center text-xs text-gray-500">
+                Aucune chanson rattachée à un album enregistré.
+              </div>
+            ) : (
+              <div className="max-h-64 overflow-y-auto divide-y divide-gray-200/70 dark:divide-gray-800">
+                {albumListenItems.map(({ song, album, playCount, likeCount }) => (
+                  <div
+                    key={song.trackingIdSong}
+                    className="px-3 py-2 bg-white dark:bg-[#111827] hover:bg-indigo-50/40 dark:hover:bg-gray-800/60 flex items-center justify-between gap-3 text-xs transition"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                      <img
+                        src={album.imageAlbum || song.imageAlbum}
+                        alt={album.titreAlbum}
+                        className="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0"
+                        onError={(e) => {
+                          (e.target as HTMLImageElement).src =
+                            '/assets/aistudio/titan-t_5e7aeea7.png';
+                        }}
+                      />
+                      <div className="min-w-0">
+                        <p className="font-bold text-gray-900 dark:text-white truncate">{song.titre}</p>
+                        <p className="text-[11px] text-gray-500 truncate">
+                          Album : <span className="font-semibold text-gray-700 dark:text-gray-300">{album.titreAlbum}</span> • {song.artiste}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span
+                        className={`px-2 py-1 rounded-lg font-mono text-[11px] font-bold border flex items-center gap-1 ${
+                          playCount > 0
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-gray-100 text-gray-600 border-gray-200'
+                        }`}
+                      >
+                        <Headphones size={11} />
+                        <span>{playCount} écoute{playCount > 1 ? 's' : ''}</span>
+                      </span>
+                      <span
+                        className={`px-2 py-1 rounded-lg font-mono text-[11px] font-bold border flex items-center gap-1 ${
+                          likeCount > 0
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-gray-100 text-gray-600 border-gray-200'
+                        }`}
+                      >
+                        <Heart size={11} fill={likeCount > 0 ? 'currentColor' : 'none'} />
+                        <span>{likeCount} like{likeCount > 1 ? 's' : ''}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handlePlayAlbumSong(song)}
+                        className="p-1.5 rounded-lg bg-[#FF8A00] hover:bg-[#e07b00] text-white transition cursor-pointer"
+                        title={`Écouter "${song.titre}"`}
+                      >
+                        <Play size={12} fill="white" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Search listens by song title */}
+            <div className="space-y-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200/80 dark:border-gray-800">
+              <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                Rechercher l&apos;historique par titre (albums enregistrés) :
+              </p>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  handleSearchListens();
+                }}
+                className="flex gap-2"
+              >
+                <div className="relative flex-1">
+                  <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    value={listenSearchTitle}
+                    onChange={(e) => setListenSearchTitle(e.target.value)}
+                    placeholder="Ex: Coup-de-coeur, Bicarbonate..."
+                    className="w-full pl-8 pr-2.5 py-1.5 bg-white dark:bg-gray-800 rounded-xl border border-indigo-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white outline-none focus:border-indigo-500"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={loadingListenSearch || !listenSearchTitle.trim()}
+                  className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs shrink-0"
+                >
+                  {loadingListenSearch ? <RefreshCw size={12} className="animate-spin" /> : <Search size={12} />}
+                  <span>Rechercher</span>
+                </button>
+              </form>
+
+              {registeredAlbumSongs.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] text-gray-500">Suggestions :</span>
+                  {registeredAlbumSongs.slice(0, 3).map((s) => (
+                    <button
+                      key={s.trackingIdSong}
+                      type="button"
+                      onClick={() => handleSearchListens(s.titre)}
+                      className="text-[10px] px-2 py-0.5 rounded-md bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 text-gray-700 dark:text-gray-300 hover:border-indigo-400 hover:text-indigo-600 transition truncate max-w-[140px] cursor-pointer"
+                    >
+                      {s.titre}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {hasSearchedListens && (
+                <div className="max-h-40 overflow-y-auto space-y-1.5 pt-1">
+                  {listenSearchResults.length === 0 ? (
+                    <div className="p-2.5 bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 text-center text-[11px] text-gray-500">
+                      Aucune écoute enregistrée pour « {listenSearchTitle} » dans les albums enregistrés
+                    </div>
+                  ) : (
+                    listenSearchResults.map((rec) => {
+                      const matchedSong = registeredAlbumSongs.find(
+                        (s) => s.trackingIdSong === rec.songTrackingId
+                      );
+                      const matchedUser = validListenUsers.find(
+                        (a) => a.trackingId === rec.userTrackingId
+                      );
+                      const formattedDate = rec.listenedAt
+                        ? new Date(rec.listenedAt).toLocaleString('fr-FR', {
+                            dateStyle: 'short',
+                            timeStyle: 'short',
+                          })
+                        : '—';
+                      return (
+                        <div
+                          key={rec.trackingId}
+                          className="p-2 bg-white dark:bg-gray-800 rounded-xl border border-indigo-100 dark:border-gray-700 flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0">
+                            <p className="font-semibold text-gray-900 dark:text-white truncate">
+                              {matchedSong ? `${matchedSong.titre} (${matchedSong.albumTitle})` : `Chanson ${rec.songTrackingId.slice(0, 8)}...`}
+                            </p>
+                            <p className="text-[10px] text-gray-500 truncate">
+                              Auditeur : {matchedUser ? matchedUser.alias || `${matchedUser.firstName} ${matchedUser.lastName}` : rec.userTrackingId}
+                            </p>
+                            {showEndpoints && (
+                              <p className="text-[9px] font-mono text-gray-400 truncate">
+                                ID: {rec.trackingId}
+                              </p>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-mono text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-0.5 rounded-md shrink-0">
+                            {formattedDate}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Register a listen event */}
+            <div className="space-y-2.5 p-3 rounded-xl bg-gray-50 dark:bg-gray-900/60 border border-gray-200/80 dark:border-gray-800 flex flex-col justify-between">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-gray-700 dark:text-gray-200">
+                  Enregistrer une écoute (chanson d&apos;album enregistré) :
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[10px] text-gray-500 font-medium block mb-1">
+                      Utilisateur / Client
+                    </label>
+                    <select
+                      value={selectedUserForListen}
+                      onChange={(e) => setSelectedUserForListen(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-gray-800 rounded-xl border border-indigo-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white outline-none focus:border-indigo-500"
+                    >
+                      {validListenUsers.map((a) => (
+                        <option key={a.trackingId} value={a.trackingId}>
+                          {a.alias || `${a.firstName} ${a.lastName}`} ({a.role || 'USER'})
+                        </option>
+                      ))}
+                      {!validListenUsers.some((a) => a.trackingId === '11111111-1111-1111-1111-111111111111') && (
+                        <option value="11111111-1111-1111-1111-111111111111">
+                          Client Test Swagger (11111111...)
+                        </option>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-gray-500 font-medium block mb-1">
+                      Morceau (album enregistré)
+                    </label>
+                    <select
+                      value={selectedSongForPlays}
+                      onChange={(e) => setSelectedSongForPlays(e.target.value)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-gray-800 rounded-xl border border-indigo-200 dark:border-gray-700 text-xs text-gray-900 dark:text-white outline-none focus:border-indigo-500"
+                    >
+                      {registeredAlbumSongs.length === 0 ? (
+                        <option value="">Aucune chanson d&apos;album enregistré</option>
+                      ) : (
+                        registeredAlbumSongs.map((s) => (
+                          <option key={s.trackingIdSong} value={s.trackingIdSong}>
+                            {s.titre} ({s.albumTitle})
+                          </option>
+                        ))
+                      )}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <p className="text-[10px] text-gray-500">
+                  La lecture dans le lecteur audio enregistre aussi automatiquement l&apos;écoute.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleRegisterListenManual}
+                  disabled={registeringListen || registeredAlbumSongs.length === 0}
+                  className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer shadow-xs shrink-0"
+                >
+                  {registeringListen ? (
+                    <RefreshCw size={12} className="animate-spin" />
+                  ) : (
+                    <Headphones size={12} />
+                  )}
+                  <span>Enregistrer l&apos;écoute</span>
+                </button>
+              </div>
+
+              {listenRegisterFeedback && (
+                <div
+                  className={`p-2 rounded-xl text-[11px] font-medium border ${
+                    listenRegisterFeedback.ok
+                      ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      : 'bg-red-50 text-red-700 border-red-200'
+                  }`}
+                >
+                  {listenRegisterFeedback.text}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -506,14 +1046,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     </div>
 
                     {/* Artwork & Play button */}
-                    <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-gray-100 dark:bg-gray-800 mb-2 group/thumb shadow-2xs">
+                    <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#FFFFFF] dark:bg-gray-900 mb-2 group/thumb shadow-2xs border border-gray-100 dark:border-gray-800">
                       <img
-                        src={song.imageAlbum}
+                        src={song.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
                         alt={song.titre}
-                        className="w-full h-full object-cover group-hover/thumb:scale-105 transition-transform duration-300"
+                        className={`w-full h-full group-hover/thumb:scale-105 transition-transform duration-300 ${
+                          !song.imageAlbum || song.imageAlbum.includes('titan-t')
+                            ? 'object-contain p-3 bg-[#FFFFFF]'
+                            : 'object-cover'
+                        }`}
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src =
-                            'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=300&q=80';
+                          const img = e.target as HTMLImageElement;
+                          img.src = '/assets/aistudio/titan-t_5e7aeea7.png';
+                          img.className = 'w-full h-full object-contain p-3 bg-[#FFFFFF] group-hover/thumb:scale-105 transition-transform duration-300';
                         }}
                       />
                       <button
@@ -544,17 +1089,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       </p>
                     </div>
 
-                    {/* Bottom Metatag (Exactement le style coloré du screenshot) */}
-                    <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-between">
-                      <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 truncate">
-                        <TrendingUp size={11} className="shrink-0 text-emerald-500" />
-                        <span className="truncate">{(song.plays || 0).toLocaleString()} écoutes</span>
+                    {/* Bottom Metatag: écoutes & likes */}
+                    <div className="mt-2.5 pt-2 border-t border-gray-100 dark:border-gray-800/80 flex items-center justify-between gap-1">
+                      <div className="flex items-center gap-2 min-w-0 truncate">
+                        <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 truncate">
+                          <TrendingUp size={11} className="shrink-0 text-emerald-500" />
+                          <span>{(song.plays || 0).toLocaleString()}</span>
+                        </span>
+                        <span className="text-[10px] text-rose-600 dark:text-rose-400 font-semibold flex items-center gap-0.5 shrink-0">
+                          <Heart size={10} className="text-rose-500" fill={(song.likes || 0) > 0 ? 'currentColor' : 'none'} />
+                          <span>{(song.likes || 0).toLocaleString()}</span>
+                        </span>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => onPlaySong && onPlaySong(song)}
-                        className="p-1 rounded-lg text-gray-400 hover:text-[#FF8A00] hover:bg-orange-50 dark:hover:bg-orange-950/30 transition cursor-pointer"
+                        className="p-1 rounded-lg text-gray-400 hover:text-[#FF8A00] hover:bg-orange-50 dark:hover:bg-orange-950/30 transition cursor-pointer shrink-0"
                         title="Lire"
                       >
                         <Play size={12} />
@@ -737,7 +1288,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 className="bg-white p-3.5 rounded-2xl border border-gray-100 shadow-2xs hover:shadow-md transition flex flex-col justify-between group"
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#FF8A00] to-[#FFB03A] text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
+                  <div className="w-10 h-10 rounded-xl bg-[#FF8A00] text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-2xs group-hover:scale-105 transition-transform">
                     {artist.alias ? artist.alias.charAt(0).toUpperCase() : (artist.firstName ? artist.firstName.charAt(0).toUpperCase() : 'A')}
                   </div>
                   <div className="min-w-0 flex-1">
@@ -789,7 +1340,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Card 0: Créer un artiste */}
         <div
           onClick={() => onNavigate('register_artist')}
-          className="bg-white p-4 rounded-2xl border-2 border-orange-100 bg-gradient-to-r from-white via-white to-orange-50/50 shadow-sm hover:shadow-md hover:border-orange-300 transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+          className="bg-white p-4 rounded-2xl border-2 border-orange-100 shadow-sm hover:shadow-md hover:border-orange-300 transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99]"
         >
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-[#FF8A00]/10 flex items-center justify-center shrink-0 group-hover:bg-[#FF8A00]/20 transition">
@@ -873,7 +1424,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {/* Card 2: Ajouter une chanson */}
         <div
           onClick={() => onNavigate('add_song')}
-          className="bg-white p-4 rounded-2xl border-2 border-orange-200 bg-gradient-to-r from-white via-white to-orange-50/50 shadow-sm hover:shadow-md hover:border-orange-300 transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+          className="bg-white p-4 rounded-2xl border-2 border-orange-200 shadow-sm hover:shadow-md hover:border-orange-300 transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99]"
         >
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="w-12 h-12 rounded-xl bg-[#6B4EFF]/10 flex items-center justify-center shrink-0 group-hover:bg-[#6B4EFF]/20 transition">
@@ -925,22 +1476,49 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </h3>
 
         {/* Card 4: Envoyer une notification */}
-        <div
-          onClick={() => onNavigate('notification')}
-          className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99]"
-        >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="w-12 h-12 rounded-xl bg-[#FF8A00]/10 flex items-center justify-center shrink-0 group-hover:bg-[#FF8A00]/15 transition">
-              <BellRing className="text-[#FF8A00]" size={24} />
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div
+            onClick={() => onNavigate('notification')}
+            className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-xl bg-[#FF8A00]/10 flex items-center justify-center shrink-0 group-hover:bg-[#FF8A00]/15 transition">
+                <BellRing className="text-[#FF8A00]" size={24} />
+              </div>
+              <div className="min-w-0">
+                <h4 className="text-[15px] font-semibold text-gray-900 group-hover:text-[#FF8A00] transition truncate">
+                  Diffuser une annonce aux abonnés
+                </h4>
+                <p className="text-xs text-gray-500 mt-0.5">Notification instantanée pour une sortie de titre ou d&apos;album</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h4 className="text-[15px] font-semibold text-gray-900 group-hover:text-[#FF8A00] transition">
-                Diffuser une annonce aux abonnés
-              </h4>
-              <p className="text-xs text-gray-500 mt-0.5">Notification instantanée pour une sortie de titre ou d&apos;album</p>
-            </div>
+            <ChevronRight className="text-gray-400 group-hover:text-gray-600 group-hover:translate-x-0.5 transition shrink-0" size={18} />
           </div>
-          <ChevronRight className="text-gray-400 group-hover:text-gray-600 group-hover:translate-x-0.5 transition shrink-0" size={18} />
+
+          <div
+            onClick={() => onNavigate('news')}
+            className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99]"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-xl bg-blue-600/10 flex items-center justify-center shrink-0 group-hover:bg-blue-600/15 transition">
+                <Newspaper className="text-blue-600" size={24} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h4 className="text-[15px] font-semibold text-gray-900 group-hover:text-blue-600 transition truncate">
+                    News · Bannière &amp; Accueil Mobile
+                  </h4>
+                  {showEndpoints && (
+                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
+                      /home/config
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 mt-0.5">Modifier la bannière vedette et l&apos;image Get Started (Flutter)</p>
+              </div>
+            </div>
+            <ChevronRight className="text-gray-400 group-hover:text-gray-600 group-hover:translate-x-0.5 transition shrink-0" size={18} />
+          </div>
         </div>
       </div>
 
@@ -1143,7 +1721,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         {showEndpoints && (
           <div
             onClick={() => onNavigate('api_console')}
-            className="bg-white p-4 rounded-2xl border border-orange-100 bg-gradient-to-r from-white via-white to-orange-50/40 shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99] animate-in fade-in"
+            className="bg-white p-4 rounded-2xl border border-orange-100 shadow-sm hover:shadow-md transition-all duration-200 cursor-pointer flex items-center justify-between group active:scale-[0.99] animate-in fade-in"
           >
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-12 h-12 rounded-xl bg-[#FF8A00]/15 flex items-center justify-center shrink-0 group-hover:bg-[#FF8A00]/25 transition">

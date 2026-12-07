@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Smartphone,
   Monitor,
@@ -21,8 +21,10 @@ import {
   EyeOff,
   Sun,
   Moon,
+  LogOut,
 } from 'lucide-react';
 import { api } from './services/api';
+import { AdminUser, setUnauthorizedHandler, logoutAdmin } from './services/authSession';
 import { Song, Playlist, Album, Artist, Category, AppNotification, DashboardStats, AdminRoute, BackendConfig } from './types';
 import { Sidebar } from './components/Sidebar';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -42,8 +44,12 @@ import { SwaggerConnectModal } from './components/SwaggerConnectModal';
 import { SwaggerViewerPage } from './components/SwaggerViewerPage';
 import { AlbumManager } from './pages/AlbumManager';
 import { SongManager } from './pages/SongManager';
+import { NewsPage } from './components/NewsPage';
+import { LoginPortalPage } from './components/LoginPortalPage';
 
 export default function App() {
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [adminUser, setAdminUser] = useState<AdminUser | null>(null);
   const [currentRoute, setCurrentRoute] = useState<AdminRoute>('dashboard');
   const [routeHistory, setRouteHistory] = useState<AdminRoute[]>(['dashboard']);
   const [showEndpoints, setShowEndpoints] = useState(false);
@@ -93,8 +99,8 @@ export default function App() {
 
   // Swagger Backend state (Directly active by default for Render)
   const [backendConfig, setBackendConfig] = useState<BackendConfig>({
-    targetUrl: 'https://titan-tune-reset.onrender.com',
-    swaggerUrl: 'https://titan-tune-reset.onrender.com/swagger-ui/index.html',
+    targetUrl: 'https://titan-tune-backend-kd.onrender.com',
+    swaggerUrl: 'https://titan-tune-backend-kd.onrender.com/swagger-ui/index.html',
     isConnected: true,
     mode: 'proxy_with_fallback',
   });
@@ -103,6 +109,36 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(true);
   const [isMobileFrame, setIsMobileFrame] = useState(false);
   const [currentPlayingSong, setCurrentPlayingSong] = useState<Song | null>(null);
+  const lastRegisteredSongRef = useRef<string | null>(null);
+
+  const handlePlaySong = useCallback(
+    (song: Song) => {
+      setCurrentPlayingSong(song);
+      const songId = song.trackingIdSong || song.trackingId;
+      const belongsToRegisteredAlbum = albums.some((alb) => {
+        const albId = alb.trackingId || alb.trackingIdAlbum;
+        const matchesAlbumId = Boolean(song.albumTrackingId && albId && song.albumTrackingId === albId);
+        const inAlbumSongs = (alb.songs || []).some(
+          (as) => (as.trackingIdSong || as.trackingId) === songId
+        );
+        return matchesAlbumId || inAlbumSongs;
+      });
+      if (
+        songId &&
+        !songId.startsWith('preview_') &&
+        belongsToRegisteredAlbum &&
+        lastRegisteredSongRef.current !== songId
+      ) {
+        lastRegisteredSongRef.current = songId;
+        const userTrackingId =
+          artists.find((a) => a.role === 'CLIENT')?.trackingId ||
+          artists.find((a) => a.trackingId && a.trackingId !== '3fa85f64-5717-4562-b3fc-2c963f66afa6')?.trackingId ||
+          '11111111-1111-1111-1111-111111111111';
+        api.registerSongListen(userTrackingId, songId).catch(() => {});
+      }
+    },
+    [artists, albums]
+  );
   const [toastMessage, setToastMessage] = useState<{
     text: string;
     type?: 'success' | 'error' | 'info';
@@ -153,12 +189,45 @@ export default function App() {
         };
       });
 
-      if (songsData && songsData.length > 0) setSongs(songsData);
-      if (playlistsData && playlistsData.length > 0) setPlaylists(playlistsData);
-      if (enrichedAlbums && enrichedAlbums.length > 0) setAlbums(enrichedAlbums);
-      if (artistsData && artistsData.length > 0) setArtists(artistsData);
-      if (categoriesData && categoriesData.length > 0) setCategories(categoriesData);
-      if (notifsData && notifsData.length > 0) setNotifications(notifsData);
+      // Compute real listen & like stats for songs belonging to registered albums
+      let computedTotalPlays = statsData?.totalPlays ?? 0;
+      let computedMostLiked = statsData?.mostLikedSong;
+      let enrichedSongs = songsData;
+      try {
+        const albumListenStats = await api.getAlbumSongsListenStats(enrichedAlbums, songsData);
+        computedTotalPlays = albumListenStats.totalListens;
+        if (albumListenStats.items.length > 0) {
+          const topLiked = albumListenStats.items.reduce(
+            (best, cur) => (cur.likeCount > best.likeCount ? cur : best),
+            albumListenStats.items[0]
+          );
+          computedMostLiked = {
+            titre: topLiked.song.titre,
+            total_liked: topLiked.likeCount,
+          };
+        }
+        const statsBySongId = new Map<string, { playCount: number; likeCount: number }>();
+        albumListenStats.items.forEach((item) => {
+          const sid = item.song.trackingIdSong || item.song.trackingId;
+          if (sid) {
+            statsBySongId.set(sid, { playCount: item.playCount, likeCount: item.likeCount });
+          }
+        });
+        enrichedSongs = songsData.map((s) => {
+          const sid = s.trackingIdSong || s.trackingId || '';
+          const st = statsBySongId.get(sid);
+          return st ? { ...s, plays: st.playCount, likes: st.likeCount } : s;
+        });
+      } catch {
+        // ignore listen stats fallback error
+      }
+
+      if (results[0].status === 'fulfilled') setSongs(enrichedSongs);
+      if (results[1].status === 'fulfilled') setPlaylists(playlistsData);
+      if (results[2].status === 'fulfilled') setAlbums(enrichedAlbums);
+      if (results[3].status === 'fulfilled') setArtists(artistsData);
+      if (results[4].status === 'fulfilled') setCategories(categoriesData);
+      if (results[5].status === 'fulfilled') setNotifications(notifsData);
 
       if (bStatus) {
         setBackendConfig(bStatus);
@@ -169,13 +238,14 @@ export default function App() {
 
       setStats({
         ...(statsData || {}),
-        songsCount: songsData.length,
+        songsCount: enrichedSongs.length,
         playlistsCount: playlistsData.length,
         albumsCount: albumsData.length,
         artistsCount: artistsData.length,
         categoriesCount: categoriesData.length,
         notificationsCount: notifsData.length,
-        totalPlays: statsData?.totalPlays || 52300,
+        totalPlays: computedTotalPlays,
+        mostLikedSong: computedMostLiked,
       });
     } catch (err) {
       console.error('Erreur chargement données', err);
@@ -184,13 +254,53 @@ export default function App() {
     }
   }, []);
 
+  const resetWorkspaceState = useCallback(() => {
+    setSongs([]);
+    setPlaylists([]);
+    setAlbums([]);
+    setArtists([]);
+    setCategories([]);
+    setNotifications([]);
+    setStats({
+      songsCount: 0,
+      playlistsCount: 0,
+      albumsCount: 0,
+      artistsCount: 0,
+      categoriesCount: 0,
+      notificationsCount: 0,
+      totalPlays: 0,
+    });
+    setCurrentPlayingSong(null);
+    lastRegisteredSongRef.current = null;
+    setCurrentRoute('dashboard');
+    setRouteHistory(['dashboard']);
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    await logoutAdmin();
+    setIsAuthenticated(false);
+    setAdminUser(null);
+    resetWorkspaceState();
+  }, [resetWorkspaceState]);
+
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setIsAuthenticated(false);
+      setAdminUser(null);
+      resetWorkspaceState();
+      setToastMessage({ text: 'Session expirée, veuillez vous reconnecter.', type: 'error' });
+    });
+  }, [resetWorkspaceState]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
     const saved = localStorage.getItem('backend_target_url');
-    if (saved && saved.includes('localhost:8081')) {
-      localStorage.setItem('backend_target_url', 'https://titan-tune-reset.onrender.com');
+    if (saved && (saved.includes('localhost:8081') || saved.includes('titan-tune-reset.onrender.com'))) {
+      localStorage.setItem('backend_target_url', 'https://titan-tune-backend-kd.onrender.com');
     }
+    setIsLoading(true);
     loadAllData();
-  }, [loadAllData]);
+  }, [isAuthenticated, loadAllData]);
 
   // Navigation handlers (mimicking GoRouter context.push/pop)
   const navigateTo = (route: AdminRoute) => {
@@ -303,7 +413,7 @@ export default function App() {
           <AddSongPage
             onBack={navigateBack}
             onSongAdded={handleSongAdded}
-            onPlaySong={(s) => setCurrentPlayingSong(s)}
+            onPlaySong={handlePlaySong}
             albums={albums}
             categories={categories}
             initialAlbumTrackingId={selectedAlbumForSong}
@@ -375,7 +485,7 @@ export default function App() {
             songs={songs}
             albums={albums}
             categories={categories}
-            onPlaySong={(s) => setCurrentPlayingSong(s)}
+            onPlaySong={handlePlaySong}
             onSongDeleted={handleSongDeleted}
             onSongUpdated={handleSongUpdated}
             showEndpoints={showEndpoints}
@@ -388,7 +498,7 @@ export default function App() {
             onNavigateAddPlaylist={() => navigateTo('add_playlist')}
             playlists={playlists}
             availableSongs={songs}
-            onPlaySong={(s) => setCurrentPlayingSong(s)}
+            onPlaySong={handlePlaySong}
             onPlaylistUpdated={handlePlaylistUpdated}
             onPlaylistsReload={loadAllData}
           />
@@ -405,7 +515,7 @@ export default function App() {
             albums={albums}
             songs={songs}
             artists={artists}
-            onPlaySong={(s) => setCurrentPlayingSong(s)}
+            onPlaySong={handlePlaySong}
             onAlbumDeleted={handleAlbumDeleted}
             onAlbumUpdated={(updated) => {
               setAlbums((prev) =>
@@ -436,7 +546,7 @@ export default function App() {
         return (
           <SongManager
             onBack={navigateBack}
-            onPlaySong={(s) => setCurrentPlayingSong(s)}
+            onPlaySong={handlePlaySong}
             onRefreshGlobal={loadAllData}
           />
         );
@@ -447,6 +557,16 @@ export default function App() {
             songs={songs}
             playlists={playlists}
             onDataMutated={loadAllData}
+          />
+        );
+      case 'news':
+        return (
+          <NewsPage
+            onBack={navigateBack}
+            albums={albums}
+            artists={artists}
+            showEndpoints={showEndpoints}
+            onSaved={(msg) => showToast(msg)}
           />
         );
       case 'swagger_view':
@@ -467,13 +587,27 @@ export default function App() {
             backendConfig={backendConfig}
             onOpenSwaggerSettings={() => setIsSwaggerModalOpen(true)}
             songs={songs}
+            albums={albums}
             artists={artists}
-            onPlaySong={(s) => setCurrentPlayingSong(s)}
+            onPlaySong={handlePlaySong}
             showEndpoints={showEndpoints}
           />
         );
     }
   };
+
+  if (!isAuthenticated) {
+    return (
+      <LoginPortalPage
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onLoginSuccess={(user) => {
+          setAdminUser(user);
+          setIsAuthenticated(true);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-gray-900 flex font-sans selection:bg-[#FF8A00]/20 selection:text-black">
@@ -492,6 +626,8 @@ export default function App() {
         onCloseMobileDrawer={() => setIsMobileDrawerOpen(false)}
         theme={theme}
         onToggleTheme={toggleTheme}
+        adminLogin={adminUser?.login}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Workspace Column */}
@@ -519,6 +655,7 @@ export default function App() {
                      currentRoute === 'manage_categories' ? 'Catégories & Genres' :
                      currentRoute === 'manage_playlists' ? 'Gestion des Playlists' :
                      currentRoute === 'notification' ? 'Diffusions & Notifications' :
+                     currentRoute === 'news' ? 'News' :
                      currentRoute === 'add_song' ? 'Ajouter un morceau' :
                      currentRoute === 'add_album' ? 'Créer un album' :
                      currentRoute === 'register_artist' ? 'Enregistrer un artiste' :
@@ -588,7 +725,7 @@ export default function App() {
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
                     : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
                 }`}
-                title="Liaison Swagger (https://titan-tune-reset.onrender.com)"
+                title="Liaison Swagger (https://titan-tune-backend-kd.onrender.com)"
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
@@ -632,6 +769,17 @@ export default function App() {
                   <Smartphone size={15} />
                 </button>
               </div>
+
+              {/* Logout Button */}
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="px-2.5 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 transition flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                title="Déconnexion"
+              >
+                <LogOut size={14} />
+                <span className="hidden md:inline">Déconnexion</span>
+              </button>
             </div>
           </div>
         </header>
@@ -680,8 +828,11 @@ export default function App() {
         <AudioPlayerBar
           currentSong={currentPlayingSong}
           songs={songs}
-          onSelectSong={(song) => setCurrentPlayingSong(song)}
-          onClose={() => setCurrentPlayingSong(null)}
+          onSelectSong={handlePlaySong}
+          onClose={() => {
+            lastRegisteredSongRef.current = null;
+            setCurrentPlayingSong(null);
+          }}
         />
       </div>
 

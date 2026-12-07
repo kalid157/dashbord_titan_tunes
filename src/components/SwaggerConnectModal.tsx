@@ -36,8 +36,8 @@ export const SwaggerConnectModal: React.FC<SwaggerConnectModalProps> = ({
 }) => {
   const [targetUrl, setTargetUrl] = useState(() => {
     const saved = localStorage.getItem('backend_target_url');
-    if (saved && !saved.includes('localhost:8081')) return saved;
-    return config.targetUrl || 'https://titan-tune-reset.onrender.com';
+    if (saved && !saved.includes('localhost:8081') && !saved.includes('titan-tune-reset.onrender.com')) return saved;
+    return config.targetUrl || 'https://titan-tune-backend-kd.onrender.com';
   });
   const [mode, setMode] = useState<BackendConfig['mode']>(config.mode || 'proxy_with_fallback');
   const [isTesting, setIsTesting] = useState(false);
@@ -138,7 +138,7 @@ export const SwaggerConnectModal: React.FC<SwaggerConnectModalProps> = ({
         {/* Header */}
         <div className="flex items-start justify-between border-b border-gray-100 pb-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#FF8A00] to-[#E8A23F] flex items-center justify-center text-white shadow-sm">
+            <div className="w-10 h-10 rounded-2xl bg-[#FF8A00] flex items-center justify-center text-white shadow-sm">
               <Server size={20} />
             </div>
             <div>
@@ -233,13 +233,13 @@ export const SwaggerConnectModal: React.FC<SwaggerConnectModalProps> = ({
                 type="text"
                 value={targetUrl}
                 onChange={(e) => setTargetUrl(e.target.value)}
-                placeholder="https://titan-tune-reset.onrender.com"
+                placeholder="https://titan-tune-backend-kd.onrender.com"
                 className="w-full pl-3.5 pr-44 py-2.5 rounded-xl border border-gray-300 font-mono text-xs focus:border-[#FF8A00] outline-none"
               />
               <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setTargetUrl('https://titan-tune-reset.onrender.com')}
+                  onClick={() => setTargetUrl('https://titan-tune-backend-kd.onrender.com')}
                   className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-1 rounded-md"
                   title="Utiliser Render"
                 >

@@ -38,7 +38,7 @@ export const AlbumRow: React.FC<AlbumRowProps> = ({
         className="w-14 h-14 rounded-xl object-cover shadow-xs border border-gray-100 shrink-0"
         onError={(e) => {
           (e.target as HTMLImageElement).src =
-            'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=150&q=80';
+            '/assets/aistudio/titan-t_5e7aeea7.png';
         }}
       />
 

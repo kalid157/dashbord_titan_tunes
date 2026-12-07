@@ -13,6 +13,7 @@ import {
   Layers,
 } from 'lucide-react';
 import { Song, Playlist } from '../types';
+import { authFetch } from '../services/authSession';
 
 interface ApiConsolePageProps {
   onBack: () => void;
@@ -23,7 +24,7 @@ interface ApiConsolePageProps {
 
 interface EndpointDef {
   id: string;
-  category: 'playlist' | 'song' | 'album' | 'user' | 'stats' | 'other';
+  category: 'playlist' | 'song' | 'songEcouter' | 'album' | 'user' | 'stats' | 'home' | 'other';
   method: 'GET' | 'POST' | 'PUT' | 'DELETE';
   path: string;
   description: string;
@@ -291,21 +292,53 @@ export const ApiConsolePage: React.FC<ApiConsolePageProps> = ({
       defaultParams: { trackingId: 'alb_titan_01' },
     },
 
-    // STATS ENDPOINTS (Swagger)
-    {
-      id: 'stats_most_liked',
-      category: 'stats',
-      method: 'GET',
-      path: '/stats/songWithMostLike',
-      description: 'Chanson la plus likée (Swagger exact)',
-    },
+    // STATS ENDPOINTS (Swagger stats-controller)
     {
       id: 'stats_song_plays',
       category: 'stats',
       method: 'GET',
       path: '/stats/nbrTotalEcoute/{trackingIdSong}',
-      description: 'Nombre total d\'écoutes d\'une chanson',
-      defaultParams: { trackingIdSong: '162b7252-f615-42bf-8a70-93c480ff6482' },
+      description: "Nombre total d'écoutes d'une chanson (stats-controller)",
+      defaultParams: { trackingIdSong: sampleSongId },
+    },
+    {
+      id: 'stats_song_likes',
+      category: 'stats',
+      method: 'GET',
+      path: '/stats/nbrLikeForOneSong/{songTrackingId}',
+      description: "Nombre total de likes d'une chanson (stats-controller)",
+      defaultParams: { songTrackingId: sampleSongId },
+    },
+    {
+      id: 'favoris_song_likes',
+      category: 'stats',
+      method: 'GET',
+      path: '/favoris/stats/nbrLikeForOneSong/{songId}',
+      description: "Nombre de likes via favoris (favorite-controller)",
+      defaultParams: { songId: sampleSongId },
+    },
+
+    // SONG ECOUTER ENDPOINTS (Swagger)
+    {
+      id: 'song_ecouter_register',
+      category: 'songEcouter',
+      method: 'POST',
+      path: '/songEcouter/register/{trackingIdUser}/{trackingIdSong}',
+      description: "Enregistrer l'écoute d'une chanson pour un utilisateur (Swagger)",
+      defaultParams: {
+        trackingIdUser: '11111111-1111-1111-1111-111111111111',
+        trackingIdSong: sampleSongId,
+      },
+    },
+    {
+      id: 'song_ecouter_search',
+      category: 'songEcouter',
+      method: 'GET',
+      path: '/songEcouter/search/{title}',
+      description: "Rechercher les écoutes d'une chanson par son titre (Swagger)",
+      defaultParams: {
+        title: songs[0]?.titre || 'Coup',
+      },
     },
 
     // USER / ARTIST (Swagger)
@@ -323,6 +356,29 @@ export const ApiConsolePage: React.FC<ApiConsolePageProps> = ({
         email: 'jean.dupont@music.com',
         password: 'Password123!',
         description: 'Producteur et artiste afro-fusion international.',
+      },
+    },
+
+    // HOME CONFIG (NEWS)
+    {
+      id: 'home_config_get',
+      category: 'home',
+      method: 'GET',
+      path: '/home/config',
+      description: "Récupérer la configuration d'accueil mobile Flutter (News & Bannière)",
+    },
+    {
+      id: 'home_config_put',
+      category: 'home',
+      method: 'PUT',
+      path: '/home/config',
+      description: "Mettre à jour la bannière et l'image de fond de l'accueil Flutter",
+      defaultBody: {
+        backgroundImageUrl: '',
+        featuredTitle: 'Happier Than Ever',
+        featuredSubtitle: 'New Album',
+        featuredArtist: 'Billie Eilish',
+        featuredImageUrl: '',
       },
     },
 
@@ -386,12 +442,22 @@ export const ApiConsolePage: React.FC<ApiConsolePageProps> = ({
         options.body = jsonBody;
       }
 
-      const res = await fetch(resolvedPath, options);
+      const res = await authFetch(resolvedPath, options);
       const latency = Math.round(performance.now() - start);
       setResponseStatus(res.status);
       setResponseLatency(latency);
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: unknown;
+      if (!rawText.trim()) {
+        data = { status: res.status, message: 'OK (Réponse vide / content-length: 0)' };
+      } else {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          data = { raw: rawText };
+        }
+      }
       setResponseData(data);
 
       if (['POST', 'PUT', 'DELETE'].includes(selectedEndpoint.method)) {

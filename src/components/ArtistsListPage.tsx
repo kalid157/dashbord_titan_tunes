@@ -197,8 +197,8 @@ export const ArtistsListPage: React.FC<ArtistsListPageProps> = ({
                     <div
                       className={`w-12 h-12 rounded-2xl text-white flex items-center justify-center font-bold text-lg shadow-sm ${
                         artist.role === 'CLIENT'
-                          ? 'bg-gradient-to-tr from-blue-500 to-indigo-600'
-                          : 'bg-gradient-to-tr from-[#FF8A00] to-[#E8A23F]'
+                          ? 'bg-blue-600'
+                          : 'bg-[#FF8A00]'
                       }`}
                     >
                       {artist.alias.slice(0, 2).toUpperCase()}
@@ -228,7 +228,7 @@ export const ArtistsListPage: React.FC<ArtistsListPageProps> = ({
                 </div>
 
                 {/* Connection Code Badge (Highlight) */}
-                <div className="p-3 rounded-2xl bg-gradient-to-r from-orange-50 to-amber-50 border border-orange-200 flex items-center justify-between">
+                <div className="p-3 rounded-2xl bg-orange-50 border border-orange-200 flex items-center justify-between">
                   <div>
                     <span className="text-[10px] uppercase font-bold text-[#FF8A00] tracking-wider flex items-center gap-1">
                       <KeyRound size={11} />

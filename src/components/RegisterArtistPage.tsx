@@ -166,7 +166,7 @@ export const RegisterArtistPage: React.FC<RegisterArtistPageProps> = ({
 
       {/* Result Card Modal when artist is created */}
       {createdArtist && (
-        <div className="p-5 rounded-3xl bg-gradient-to-br from-emerald-50 via-white to-orange-50 border-2 border-emerald-300 shadow-xl space-y-4 animate-in zoom-in-95 duration-200">
+        <div className="p-5 rounded-3xl bg-emerald-50 border-2 border-emerald-300 shadow-xl space-y-4 animate-in zoom-in-95 duration-200">
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-white flex items-center justify-center shadow-md">
@@ -411,7 +411,7 @@ export const RegisterArtistPage: React.FC<RegisterArtistPageProps> = ({
         <button
           type="submit"
           disabled={isLoading}
-          className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#FF8A00] to-[#E8A23F] hover:from-[#e07b00] hover:to-[#d08f30] text-white font-bold text-sm transition shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+          className="w-full py-3.5 rounded-2xl bg-[#FF8A00] hover:bg-[#e07b00] text-white font-bold text-sm transition shadow-lg shadow-orange-500/25 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
         >
           {isLoading ? (
             <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />

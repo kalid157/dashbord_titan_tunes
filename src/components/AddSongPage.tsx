@@ -177,7 +177,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
           albumTrackingId: albumTrackingId.trim(),
           categorieTrackingId: categorieTrackingId.trim(),
           nomCategorie: selectedCategory?.nomCategorie,
-          imageAlbum: selectedAlbum?.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+          imageAlbum: selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
           genre: selectedCategory?.nomCategorie || 'Afrobeat',
           plays: 0,
         };
@@ -233,7 +233,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
 
       {/* Swagger Documentation Header Banner - Uniquement si mode endpoints activé */}
       {showEndpoints && (
-        <div className="p-4 rounded-2xl bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-yellow-500/10 border border-orange-200/80 space-y-2">
+        <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200/80 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-orange-900">
             <span className="flex items-center gap-1.5">
               <Code2 size={16} className="text-[#FF8A00]" />
@@ -309,7 +309,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
                     titre: successResponse.titre,
                     artiste: successResponse.artiste,
                     audio: successResponse.audio,
-                    imageAlbum: selectedAlbum?.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+                    imageAlbum: selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
                   })
                 }
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition flex items-center gap-2 shadow-sm cursor-pointer"
@@ -553,7 +553,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
             <button
               type="submit"
               disabled={isLoading}
-              className="w-full h-12 rounded-xl bg-gradient-to-r from-[#FF8A00] to-amber-500 hover:from-[#e67c00] hover:to-amber-600 text-white font-bold text-xs sm:text-sm shadow-md shadow-orange-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              className="w-full h-12 rounded-xl bg-[#FF8A00] hover:bg-[#e67c00] text-white font-bold text-xs sm:text-sm shadow-md shadow-orange-500/20 transition flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
             >
               {isLoading ? (
                 <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -580,7 +580,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
 
             <div className="flex items-center gap-3">
               <img
-                src={selectedAlbum?.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=400&q=80'}
+                src={selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
                 alt="Album Cover"
                 className="w-16 h-16 rounded-xl object-cover border border-gray-100 shadow-xs"
               />
@@ -605,7 +605,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
                       titre: titre || 'Preview',
                       artiste: selectedAlbum?.nomArtiste || 'Artiste',
                       audio: audioUrl,
-                      imageAlbum: selectedAlbum?.imageAlbum || 'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=400&q=80',
+                      imageAlbum: selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
                     })
                   }
                   className="p-3 rounded-full bg-[#FF8A00] text-white hover:bg-orange-600 transition shadow-sm cursor-pointer shrink-0"

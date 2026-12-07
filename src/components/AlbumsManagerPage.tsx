@@ -63,6 +63,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
     return alb.songs || [];
   };
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteTargetAlbum, setDeleteTargetAlbum] = useState<Album | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
@@ -183,13 +184,14 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
     }
   };
 
-  const handleDeleteAlbum = async (alb: Album, e: React.MouseEvent) => {
+  const handleDeleteAlbum = (alb: Album, e: React.MouseEvent) => {
     e.stopPropagation();
-    const targetId = alb.trackingId || alb.trackingIdAlbum;
-    if (!window.confirm(`Confirmez-vous la suppression de l'album "${alb.titreAlbum}" ?\n\nEndpoint Swagger: DELETE /albums/delete/${targetId}`)) {
-      return;
-    }
+    setDeleteTargetAlbum(alb);
+  };
 
+  const handleConfirmDeleteAlbum = async () => {
+    if (!deleteTargetAlbum) return;
+    const targetId = deleteTargetAlbum.trackingId || deleteTargetAlbum.trackingIdAlbum;
     setDeletingId(targetId);
     setStatusMsg(null);
 
@@ -197,16 +199,19 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
       // Calls Swagger: DELETE /albums/delete/{trackingId}
       const res = await api.deleteAlbum(targetId);
       if (res.success) {
-        setStatusMsg({ text: `Album "${alb.titreAlbum}" supprimé avec succès ✅`, type: 'success' });
+        setStatusMsg({ text: `Album "${deleteTargetAlbum.titreAlbum}" supprimé avec succès ✅`, type: 'success' });
         if (onAlbumDeleted) onAlbumDeleted(targetId);
         if (selectedAlbum?.trackingId === targetId || selectedAlbum?.trackingIdAlbum === targetId) {
           setSelectedAlbum(null);
         }
+        setDeleteTargetAlbum(null);
       } else {
         setStatusMsg({ text: res.message || 'Erreur lors de la suppression', type: 'error' });
+        setDeleteTargetAlbum(null);
       }
     } catch (err: unknown) {
       setStatusMsg({ text: err instanceof Error ? err.message : 'Erreur réseau', type: 'error' });
+      setDeleteTargetAlbum(null);
     } finally {
       setDeletingId(null);
     }
@@ -292,7 +297,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                       className="w-16 h-16 rounded-xl object-cover border border-gray-100 shadow-xs group-hover:scale-102 transition-transform"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src =
-                          'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=150&q=80';
+                          '/assets/aistudio/titan-t_5e7aeea7.png';
                       }}
                     />
                     <button
@@ -752,6 +757,53 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                   Fermer
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Album Confirmation Modal (DELETE /albums/delete/{trackingId}) */}
+      {deleteTargetAlbum && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+                <Trash2 size={24} />
+              </div>
+              <h3 className="text-sm font-bold text-gray-900">
+                Supprimer cet album ?
+              </h3>
+              <p className="text-xs text-gray-500">
+                Confirmez la suppression de <strong>&quot;{deleteTargetAlbum.titreAlbum}&quot;</strong>.
+              </p>
+              {showEndpoints && (
+                <div className="p-2 bg-gray-50 rounded-xl font-mono text-[10px] text-gray-600 text-left border">
+                  <p className="font-bold text-gray-700">Endpoint Swagger :</p>
+                  <p className="break-all text-red-700">
+                    DELETE /albums/delete/{deleteTargetAlbum.trackingId || deleteTargetAlbum.trackingIdAlbum}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetAlbum(null)}
+                disabled={Boolean(deletingId)}
+                className="flex-1 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteAlbum}
+                disabled={Boolean(deletingId)}
+                className="flex-1 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl shadow-xs flex items-center justify-center gap-1.5 disabled:opacity-50"
+              >
+                {deletingId ? <RefreshCw size={13} className="animate-spin" /> : <Trash2 size={13} />}
+                <span>{deletingId ? 'Suppression...' : 'Confirmer suppression'}</span>
+              </button>
             </div>
           </div>
         </div>

@@ -244,7 +244,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 className="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0 shadow-md"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src =
-                    'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=150&q=80';
+                    '/assets/aistudio/titan-t_5e7aeea7.png';
                 }}
               />
 
@@ -308,7 +308,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
               <button
                 type="button"
                 onClick={togglePlay}
-                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-gradient-to-r from-[#FF8A00] to-amber-500 hover:from-[#e67c00] hover:to-amber-600 text-white flex items-center justify-center transition active:scale-95 shadow-lg shadow-orange-500/30 cursor-pointer shrink-0"
+                className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#FF8A00] hover:bg-[#e67c00] text-white flex items-center justify-center transition active:scale-95 shadow-lg shadow-orange-500/30 cursor-pointer shrink-0"
                 title={isPlaying ? 'Mettre en pause' : 'Lire le morceau'}
               >
                 {isPlaying ? (
@@ -509,7 +509,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     className="w-8 h-8 rounded-lg object-cover shrink-0"
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
-                        'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=150&q=80';
+                        '/assets/aistudio/titan-t_5e7aeea7.png';
                     }}
                   />
                   <div className="flex-1 min-w-0">

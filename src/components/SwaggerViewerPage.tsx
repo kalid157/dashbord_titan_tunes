@@ -34,9 +34,41 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
   const [activeTab, setActiveTab] = useState<'endpoints' | 'iframe'>('endpoints');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [expandedSection, setExpandedSection] = useState<string | null>('playlist');
+  const [expandedSection, setExpandedSection] = useState<string | null>('stats-controller');
+  const [liveControllers, setLiveControllers] = useState<
+    Array<{
+      tag: string;
+      endpoints: Array<{
+        method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+        path: string;
+        desc: string;
+        operationId?: string;
+        params?: string[];
+      }>;
+    }>
+  >([]);
+  const [loadingSpec, setLoadingSpec] = useState(true);
 
-  const swaggerUrl = config.swaggerUrl || 'https://titan-tune-reset.onrender.com/swagger-ui/index.html';
+  const swaggerUrl = config.swaggerUrl || 'https://titan-tune-backend-kd.onrender.com/swagger-ui/index.html';
+
+  const loadLiveSwaggerSpec = React.useCallback(async () => {
+    setLoadingSpec(true);
+    try {
+      const spec = await api.getSwaggerOpenApiSpec();
+      if (spec.controllers.length > 0) {
+        setLiveControllers(spec.controllers);
+        setExpandedSection((prev) => prev || spec.controllers[0].tag);
+      }
+    } catch {
+      // keep fallback sections
+    } finally {
+      setLoadingSpec(false);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    loadLiveSwaggerSpec();
+  }, [loadLiveSwaggerSpec]);
 
   const copySwaggerUrl = () => {
     navigator.clipboard.writeText(swaggerUrl);
@@ -47,7 +79,7 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
   const handleRefreshStatus = async () => {
     setIsRefreshing(true);
     try {
-      const status = await api.getBackendStatus();
+      const [status] = await Promise.all([api.getBackendStatus(), loadLiveSwaggerSpec()]);
       onConfigUpdated(status);
     } finally {
       setIsRefreshing(false);
@@ -59,7 +91,7 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
     { method: 'GET', path: '/playlist/all', desc: 'Lister toutes les playlists' },
     { method: 'GET', path: '/playlist/allForOne/{trackingIdClient}', desc: "Lister les playlists d'un client" },
     { method: 'PUT', path: '/playlist/changeVisibilite/{trackingIdPlaylist}', desc: "Changer la visibilité d'une playlist" },
-    { method: 'POST', path: '/playlist/create/{trackingIdClient}', desc: 'Créer une playlist pour un client' },
+    { method: 'POST', path: '/playlist/create/{clientId}', desc: 'Créer une playlist pour un client' },
     { method: 'GET', path: '/playlist/get/{trackingId}', desc: 'Obtenir une playlist par UUID' },
     { method: 'GET', path: '/playlist/getAllSongForPlaylist/{trackingIdSong}', desc: 'Lister les playlists contenant une chanson' },
     { method: 'DELETE', path: '/playlist/removeSongForPlaylist/{trackingIdPlaylist}/{trackingIdSong}', desc: "Supprimer une chanson d'une playlist" },
@@ -70,10 +102,65 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
     { method: 'POST', path: '/song/create', desc: 'Créer une chanson' },
     { method: 'DELETE', path: '/song/delete/{trackingIdSong}', desc: 'Supprimer une chanson' },
     { method: 'POST', path: '/song/upload', desc: 'Uploader une chanson avec fichier audio' },
-    { method: 'GET', path: '/song/get/{trackingIdSong}', desc: 'Lister ou obtenir une chanson' },
-    { method: 'PUT', path: '/song/update/{trackingIdSong}', desc: 'Mettre à jour les infos d\'une chanson' },
-    { method: 'POST', path: '/song/updateAudio/{trackingIdSong}', desc: "Mettre à jour l'audio d'une chanson" },
+    { method: 'GET', path: '/song/getAll', desc: 'Lister toutes les chansons' },
+    { method: 'GET', path: '/song/getByAlbum/{trackingIdAlbum}', desc: "Lister les chansons d'un album" },
+    { method: 'PUT', path: '/song/update/{trackingIdSong}', desc: "Mettre à jour les infos d'une chanson" },
   ];
+
+  const songEcouterEndpoints = [
+    {
+      method: 'POST',
+      path: '/songEcouter/register/{trackingIdUser}/{trackingIdSong}',
+      desc: "Enregistrer l'écoute d'une chanson par un utilisateur",
+    },
+    {
+      method: 'GET',
+      path: '/songEcouter/search/{title}',
+      desc: "Rechercher l'historique des écoutes par titre de chanson",
+    },
+  ];
+
+  const statsEndpoints = [
+    {
+      method: 'GET',
+      path: '/stats/totalEcouteAll',
+      desc: 'Total global des écoutes de toutes les chansons',
+    },
+    {
+      method: 'GET',
+      path: '/stats/nbrTotalEcoute/{trackingIdSong}',
+      desc: "Nombre total d'écoutes d'une chanson",
+    },
+    {
+      method: 'GET',
+      path: '/stats/nbrLikeForOneSong/{songTrackingId}',
+      desc: "Nombre total de likes d'une chanson",
+    },
+  ];
+
+  const sectionsToRender =
+    liveControllers.length > 0
+      ? liveControllers.map((c) => ({
+          id: c.tag,
+          title: c.tag,
+          endpoints: c.endpoints,
+          dotColor:
+            c.tag === 'stats-controller'
+              ? 'bg-purple-600'
+              : c.tag === 'song-ecouter-controller'
+              ? 'bg-indigo-600'
+              : c.tag === 'song-controller'
+              ? 'bg-[#6B4EFF]'
+              : c.tag === 'album-controller'
+              ? 'bg-teal-600'
+              : 'bg-[#FF8A00]',
+        }))
+      : [
+          { id: 'stats-controller', title: 'stats-controller (/stats/*)', endpoints: statsEndpoints, dotColor: 'bg-purple-600' },
+          { id: 'song-ecouter-controller', title: 'song-ecouter-controller (/songEcouter/*)', endpoints: songEcouterEndpoints, dotColor: 'bg-indigo-600' },
+          { id: 'song-controller', title: 'song-controller (/song/*)', endpoints: songEndpoints, dotColor: 'bg-[#6B4EFF]' },
+          { id: 'playlist-controller', title: 'playlist-controller (/playlist/*)', endpoints: playlistEndpoints, dotColor: 'bg-[#FF6B6B]' },
+        ];
 
   return (
     <div className="space-y-4 animate-in fade-in duration-200">
@@ -101,7 +188,7 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
       </div>
 
       {/* Hero Banner: Swagger link & connection status */}
-      <div className="p-4 bg-gradient-to-r from-gray-900 to-gray-800 rounded-2xl text-white shadow-md space-y-3">
+      <div className="p-4 bg-gray-900 rounded-2xl text-white shadow-md space-y-3">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-[#85EA2D]/20 border border-[#85EA2D]/40 flex items-center justify-center text-[#85EA2D]">
@@ -111,7 +198,7 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-bold tracking-tight">Swagger UI OpenAPI</h3>
                 <span className="text-[10px] bg-white/10 px-2 py-0.5 rounded-full font-mono">
-                  Render / Cloud
+                  {liveControllers.length > 0 ? `Live /v3/api-docs (${liveControllers.length} contrôleurs)` : 'Render / Cloud'}
                 </span>
               </div>
               <p className="text-xs text-gray-300 font-mono mt-0.5">{swaggerUrl}</p>
@@ -153,18 +240,18 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
               <strong className={config.isConnected ? 'text-emerald-400' : 'text-amber-300'}>
                 {config.isConnected
                   ? `Connecté en direct (${config.latency}ms)`
-                  : 'Backend 8081 hors-ligne (Mode Fallback Local)'}
+                  : 'Backend hors-ligne (Mode Fallback Local)'}
               </strong>
             </span>
           </div>
 
           <button
             onClick={handleRefreshStatus}
-            disabled={isRefreshing}
-            className="text-gray-300 hover:text-white flex items-center gap-1 text-[11px] transition"
+            disabled={isRefreshing || loadingSpec}
+            className="text-gray-300 hover:text-white flex items-center gap-1 text-[11px] transition cursor-pointer"
           >
-            <RefreshCw size={12} className={isRefreshing ? 'animate-spin' : ''} />
-            <span>Tester ping</span>
+            <RefreshCw size={12} className={isRefreshing || loadingSpec ? 'animate-spin' : ''} />
+            <span>Actualiser depuis Swagger</span>
           </button>
         </div>
       </div>
@@ -193,114 +280,70 @@ export const SwaggerViewerPage: React.FC<SwaggerViewerPageProps> = ({
         </button>
       </div>
 
-      {/* Tab 1: Endpoints Schema Details */}
+      {/* Tab 1: Endpoints Schema Details fetched live from Swagger /v3/api-docs */}
       {activeTab === 'endpoints' && (
-        <div className="space-y-4">
-          {/* Playlist Controller */}
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-            <button
-              onClick={() =>
-                setExpandedSection(expandedSection === 'playlist' ? null : 'playlist')
-              }
-              className="w-full p-3.5 bg-rose-50/50 hover:bg-rose-50 flex items-center justify-between text-left transition"
-            >
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#FF6B6B]" />
-                <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
-                  Playlist Controller (/playlist/*)
-                </h4>
-                <span className="text-[11px] text-gray-500 font-mono">
-                  ({playlistEndpoints.length} endpoints)
-                </span>
-              </div>
-              {expandedSection === 'playlist' ? (
-                <ChevronUp size={16} className="text-gray-500" />
-              ) : (
-                <ChevronDown size={16} className="text-gray-500" />
-              )}
-            </button>
+        <div className="space-y-3">
+          {loadingSpec && liveControllers.length === 0 && (
+            <div className="p-3 bg-white rounded-2xl border border-gray-200 text-xs text-gray-500 flex items-center gap-2">
+              <RefreshCw size={14} className="animate-spin text-[#FF8A00]" />
+              <span>Récupération des endpoints en direct depuis Swagger (/v3/api-docs)...</span>
+            </div>
+          )}
 
-            {expandedSection === 'playlist' && (
-              <div className="divide-y divide-gray-100 p-2 space-y-1">
-                {playlistEndpoints.map((ep, i) => (
-                  <div
-                    key={i}
-                    className="p-2.5 rounded-xl hover:bg-gray-50 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0 font-mono">
-                      <span
-                        className={`text-[9px] font-bold px-2 py-0.5 rounded ${
-                          ep.method === 'GET'
-                            ? 'bg-blue-100 text-blue-700'
-                            : ep.method === 'POST'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : ep.method === 'PUT'
-                            ? 'bg-amber-100 text-amber-700'
-                            : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {ep.method}
-                      </span>
-                      <span className="font-semibold text-gray-900 truncate">{ep.path}</span>
+          {sectionsToRender.map((sec) => (
+            <div key={sec.id} className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
+              <button
+                onClick={() =>
+                  setExpandedSection(expandedSection === sec.id ? null : sec.id)
+                }
+                className="w-full p-3.5 bg-gray-50 hover:bg-gray-100 flex items-center justify-between text-left transition cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <span className={`w-2.5 h-2.5 rounded-full ${sec.dotColor}`} />
+                  <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
+                    {sec.title}
+                  </h4>
+                  <span className="text-[11px] text-gray-500 font-mono">
+                    ({sec.endpoints.length} endpoint{sec.endpoints.length > 1 ? 's' : ''})
+                  </span>
+                </div>
+                {expandedSection === sec.id ? (
+                  <ChevronUp size={16} className="text-gray-500" />
+                ) : (
+                  <ChevronDown size={16} className="text-gray-500" />
+                )}
+              </button>
+
+              {expandedSection === sec.id && (
+                <div className="divide-y divide-gray-100 p-2 space-y-1">
+                  {sec.endpoints.map((ep, i) => (
+                    <div
+                      key={i}
+                      className="p-2.5 rounded-xl hover:bg-gray-50 flex items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 font-mono">
+                        <span
+                          className={`text-[9px] font-bold px-2 py-0.5 rounded shrink-0 ${
+                            ep.method === 'GET'
+                              ? 'bg-blue-100 text-blue-700'
+                              : ep.method === 'POST'
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : ep.method === 'PUT' || ep.method === 'PATCH'
+                              ? 'bg-amber-100 text-amber-700'
+                              : 'bg-red-100 text-red-700'
+                          }`}
+                        >
+                          {ep.method}
+                        </span>
+                        <span className="font-semibold text-gray-900 truncate">{ep.path}</span>
+                      </div>
+                      <span className="text-[11px] text-gray-500 truncate shrink-0">{ep.desc}</span>
                     </div>
-                    <span className="text-[11px] text-gray-500 truncate shrink-0">{ep.desc}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Song Controller */}
-          <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden">
-            <button
-              onClick={() => setExpandedSection(expandedSection === 'song' ? null : 'song')}
-              className="w-full p-3.5 bg-purple-50/50 hover:bg-purple-50 flex items-center justify-between text-left transition"
-            >
-              <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#6B4EFF]" />
-                <h4 className="text-xs font-bold text-gray-900 uppercase tracking-wider">
-                  Song Controller (/song/*)
-                </h4>
-                <span className="text-[11px] text-gray-500 font-mono">
-                  ({songEndpoints.length} endpoints)
-                </span>
-              </div>
-              {expandedSection === 'song' ? (
-                <ChevronUp size={16} className="text-gray-500" />
-              ) : (
-                <ChevronDown size={16} className="text-gray-500" />
+                  ))}
+                </div>
               )}
-            </button>
-
-            {expandedSection === 'song' && (
-              <div className="divide-y divide-gray-100 p-2 space-y-1">
-                {songEndpoints.map((ep, i) => (
-                  <div
-                    key={i}
-                    className="p-2.5 rounded-xl hover:bg-gray-50 flex items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="flex items-center gap-2 min-w-0 font-mono">
-                      <span
-                        className={`text-[9px] font-bold px-2 py-0.5 rounded ${
-                          ep.method === 'GET'
-                            ? 'bg-blue-100 text-blue-700'
-                            : ep.method === 'POST'
-                            ? 'bg-emerald-100 text-emerald-700'
-                            : ep.method === 'PUT'
-                            ? 'bg-amber-100 text-amber-700'
-                            : 'bg-red-100 text-red-700'
-                        }`}
-                      >
-                        {ep.method}
-                      </span>
-                      <span className="font-semibold text-gray-900 truncate">{ep.path}</span>
-                    </div>
-                    <span className="text-[11px] text-gray-500 truncate shrink-0">{ep.desc}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+            </div>
+          ))}
         </div>
       )}
 

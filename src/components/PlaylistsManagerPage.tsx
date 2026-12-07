@@ -233,7 +233,7 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
                 className="w-14 h-14 rounded-xl object-cover shrink-0 border border-gray-200"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src =
-                    'https://images.unsplash.com/photo-1518609878373-06d740f60d8b?auto=format&fit=crop&w=150&q=80';
+                    '/assets/aistudio/titan-t_5e7aeea7.png';
                 }}
               />
 

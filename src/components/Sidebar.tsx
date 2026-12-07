@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  LayoutDashboard,
   Music,
   Disc,
   UserCheck,
@@ -21,6 +20,8 @@ import {
   X,
   Sun,
   Moon,
+  Newspaper,
+  LogOut,
 } from 'lucide-react';
 import { AdminRoute, DashboardStats, BackendConfig } from '../types';
 
@@ -38,6 +39,8 @@ interface SidebarProps {
   onCloseMobileDrawer: () => void;
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
+  adminLogin?: string;
+  onLogout?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -54,12 +57,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobileDrawer,
   theme,
   onToggleTheme,
+  adminLogin,
+  onLogout,
 }) => {
   const mainNavItems = [
     {
       route: 'dashboard' as AdminRoute,
       label: 'Tableau de bord',
-      icon: LayoutDashboard,
+      icon: Music,
+      customImg: '/assets/aistudio/titan-t_5e7aeea7.png',
       count: undefined,
       color: 'text-orange-500',
     },
@@ -105,6 +111,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
       count: stats.notificationsCount,
       color: 'text-orange-500',
     },
+    {
+      route: 'news' as AdminRoute,
+      label: 'News',
+      icon: Newspaper,
+      count: undefined,
+      color: 'text-blue-600',
+    },
   ];
 
   const quickActions = [
@@ -138,7 +151,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onClick={() => handleItemClick('dashboard')}
           className="flex items-center gap-3 cursor-pointer group"
         >
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#FF8A00] to-[#E8A23F] flex items-center justify-center text-white shadow-md shadow-orange-500/20 group-hover:scale-105 transition-transform shrink-0">
+          <div className="w-10 h-10 rounded-2xl bg-[#FF8A00] flex items-center justify-center text-white shadow-md shadow-orange-500/20 group-hover:scale-105 transition-transform shrink-0">
             <Music size={20} strokeWidth={2.5} />
           </div>
           <div>
@@ -182,15 +195,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   onClick={() => handleItemClick(item.route)}
                   className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
                     isActive
-                      ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white shadow-sm shadow-orange-500/20'
+                      ? 'bg-[#FF8A00] text-white shadow-sm shadow-orange-500/20'
                       : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <Icon
-                      size={17}
-                      className={isActive ? 'text-white' : item.color}
-                    />
+                    {'customImg' in item && item.customImg ? (
+                      <span className="w-5 h-5 rounded-full bg-[#FFFFFF] p-0.5 flex items-center justify-center shrink-0 shadow-2xs">
+                        <img
+                          src={item.customImg}
+                          alt={item.label}
+                          className="w-full h-full object-contain"
+                        />
+                      </span>
+                    ) : (
+                      <Icon
+                        size={17}
+                        className={isActive ? 'text-white' : item.color}
+                      />
+                    )}
                     <span className="truncate">{item.label}</span>
                   </div>
                   {item.count !== undefined && (
@@ -407,8 +430,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      {/* Backend Status Ribbon (Clean & Unobtrusive) */}
-      <div className="p-3 border-t border-gray-100 bg-gray-50/60">
+      {/* Backend Status & Admin Session Ribbon */}
+      <div className="p-3 border-t border-gray-100 bg-gray-50/60 space-y-2">
         <div
           onClick={onOpenSwaggerSettings}
           className="flex items-center justify-between p-2 rounded-xl bg-white border border-gray-200/80 shadow-2xs hover:border-orange-200 cursor-pointer transition text-xs"
@@ -432,6 +455,34 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </div>
           <ChevronRight size={14} className="text-gray-400 shrink-0" />
         </div>
+
+        {onLogout && (
+          <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-gray-200/80 shadow-2xs text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-[#1B499B] text-white flex items-center justify-center shrink-0">
+                <ShieldCheck size={14} />
+              </span>
+              <div className="min-w-0">
+                <div className="font-bold text-gray-800 text-[11px] truncate">
+                  {adminLogin || 'Administrateur'}
+                </div>
+                <div className="text-[10px] text-gray-400 truncate">Session active</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onCloseMobileDrawer();
+                onLogout();
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer shrink-0"
+              title="Se déconnecter du portail"
+            >
+              <LogOut size={12} />
+              <span>Quitter</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

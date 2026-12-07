@@ -123,7 +123,7 @@ export const CategoriesManagerPage: React.FC<CategoriesManagerPageProps> = ({
             setSuccessResult(null);
             setErrorMsg(null);
           }}
-          className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 text-white rounded-xl text-xs font-semibold hover:from-amber-600 hover:to-orange-600 transition flex items-center gap-2 shadow-sm cursor-pointer"
+          className="px-4 py-2.5 bg-[#FF8A00] text-white rounded-xl text-xs font-semibold hover:bg-[#e07b00] transition flex items-center gap-2 shadow-sm cursor-pointer"
         >
           <Plus size={16} />
           <span>Nouvelle Catégorie</span>
@@ -132,7 +132,7 @@ export const CategoriesManagerPage: React.FC<CategoriesManagerPageProps> = ({
 
       {/* Swagger Documentation Box - Masqué par défaut sauf si showEndpoints activé */}
       {showEndpoints && (
-        <div className="p-4 rounded-xl bg-gradient-to-r from-amber-50/70 to-orange-50/70 border border-amber-200/80 text-xs text-gray-700 space-y-2">
+        <div className="p-4 rounded-xl bg-amber-50 border border-amber-200/80 text-xs text-gray-700 space-y-2">
           <div className="flex items-center justify-between font-semibold text-amber-900">
             <span className="flex items-center gap-1.5">
               <Code2 size={16} className="text-amber-600" />
