@@ -48,7 +48,7 @@ export const LoginPortalPage: React.FC<LoginPortalPageProps> = ({
         <div className="flex items-center gap-2.5">
           <div className="w-8 h-8 rounded-full bg-[#FFFFFF] border border-gray-200 p-1 flex items-center justify-center shadow-2xs">
             <img
-              src="/assets/aistudio/titan-t_5e7aeea7.png"
+              src="/images/titan-t.png"
               alt="Titan Tunes"
               className="w-full h-full object-contain"
             />
@@ -93,7 +93,7 @@ export const LoginPortalPage: React.FC<LoginPortalPageProps> = ({
               <div className="relative mb-4">
                 <div className="w-24 h-24 rounded-full bg-[#FFFFFF] border-4 border-[#1B499B]/15 p-3 flex items-center justify-center shadow-md">
                   <img
-                    src="/assets/aistudio/titan-t_5e7aeea7.png"
+                    src="/images/titan-t.png"
                     alt="Logo Titan Tunes"
                     className="w-full h-full object-contain"
                   />

@@ -1,0 +1,86 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[[redirects]]
+  from = "/song/*"
+  to = "https://titan-tune-backend-kd.onrender.com/song/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/songEcouter/*"
+  to = "https://titan-tune-backend-kd.onrender.com/songEcouter/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/playlist/*"
+  to = "https://titan-tune-backend-kd.onrender.com/playlist/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/albums/*"
+  to = "https://titan-tune-backend-kd.onrender.com/albums/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/album/*"
+  to = "https://titan-tune-backend-kd.onrender.com/albums/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/user/*"
+  to = "https://titan-tune-backend-kd.onrender.com/user/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/categories/*"
+  to = "https://titan-tune-backend-kd.onrender.com/categories/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/categorie/*"
+  to = "https://titan-tune-backend-kd.onrender.com/categories/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/stats/*"
+  to = "https://titan-tune-backend-kd.onrender.com/stats/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/favoris/*"
+  to = "https://titan-tune-backend-kd.onrender.com/favoris/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/home/*"
+  to = "https://titan-tune-backend-kd.onrender.com/home/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/v3/api-docs"
+  to = "https://titan-tune-backend-kd.onrender.com/v3/api-docs"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/health"
+  to = "https://titan-tune-backend-kd.onrender.com/health"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

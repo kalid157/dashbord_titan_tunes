@@ -330,7 +330,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <div className="flex items-center gap-4 relative z-10">
           <div className="h-14 px-3 rounded-2xl bg-[#FFFFFF] flex items-center justify-center shrink-0 border border-white/30 shadow-xs">
             <img
-              src="/assets/aistudio/titan_94e3d477.png"
+              src="/images/titan.png"
               alt="Titan"
               className="h-9 w-auto object-contain"
             />
@@ -764,7 +764,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         className="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0"
                         onError={(e) => {
                           (e.target as HTMLImageElement).src =
-                            '/assets/aistudio/titan-t_5e7aeea7.png';
+                            '/images/titan-t.png';
                         }}
                       />
                       <div className="min-w-0">
@@ -1048,7 +1048,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                     {/* Artwork & Play button */}
                     <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#FFFFFF] dark:bg-gray-900 mb-2 group/thumb shadow-2xs border border-gray-100 dark:border-gray-800">
                       <img
-                        src={song.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
+                        src={song.imageAlbum || '/images/titan-t.png'}
                         alt={song.titre}
                         className={`w-full h-full group-hover/thumb:scale-105 transition-transform duration-300 ${
                           !song.imageAlbum || song.imageAlbum.includes('titan-t')
@@ -1057,7 +1057,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         }`}
                         onError={(e) => {
                           const img = e.target as HTMLImageElement;
-                          img.src = '/assets/aistudio/titan-t_5e7aeea7.png';
+                          img.src = '/images/titan-t.png';
                           img.className = 'w-full h-full object-contain p-3 bg-[#FFFFFF] group-hover/thumb:scale-105 transition-transform duration-300';
                         }}
                       />

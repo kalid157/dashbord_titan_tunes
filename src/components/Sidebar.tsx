@@ -65,7 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       route: 'dashboard' as AdminRoute,
       label: 'Tableau de bord',
       icon: Music,
-      customImg: '/assets/aistudio/titan-t_5e7aeea7.png',
+      customImg: '/images/titan-t.png',
       count: undefined,
       color: 'text-orange-500',
     },

@@ -177,7 +177,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
           albumTrackingId: albumTrackingId.trim(),
           categorieTrackingId: categorieTrackingId.trim(),
           nomCategorie: selectedCategory?.nomCategorie,
-          imageAlbum: selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+          imageAlbum: selectedAlbum?.imageAlbum || '/images/titan-t.png',
           genre: selectedCategory?.nomCategorie || 'Afrobeat',
           plays: 0,
         };
@@ -309,7 +309,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
                     titre: successResponse.titre,
                     artiste: successResponse.artiste,
                     audio: successResponse.audio,
-                    imageAlbum: selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+                    imageAlbum: selectedAlbum?.imageAlbum || '/images/titan-t.png',
                   })
                 }
                 className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition flex items-center gap-2 shadow-sm cursor-pointer"
@@ -580,7 +580,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
 
             <div className="flex items-center gap-3">
               <img
-                src={selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
+                src={selectedAlbum?.imageAlbum || '/images/titan-t.png'}
                 alt="Album Cover"
                 className="w-16 h-16 rounded-xl object-cover border border-gray-100 shadow-xs"
               />
@@ -605,7 +605,7 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
                       titre: titre || 'Preview',
                       artiste: selectedAlbum?.nomArtiste || 'Artiste',
                       audio: audioUrl,
-                      imageAlbum: selectedAlbum?.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+                      imageAlbum: selectedAlbum?.imageAlbum || '/images/titan-t.png',
                     })
                   }
                   className="p-3 rounded-full bg-[#FF8A00] text-white hover:bg-orange-600 transition shadow-sm cursor-pointer shrink-0"

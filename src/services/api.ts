@@ -1,5 +1,5 @@
 import { Song, Playlist, Album, Artist, Category, AppNotification, DashboardStats, SongListenRecord, HomeConfig } from '../types';
-import { authFetch } from './authSession';
+import { authFetch, isStaticDeployment, DEFINITIVE_BACKEND_URL } from './authSession';
 
 export const api = {
   // ================= SONGS =================
@@ -17,7 +17,7 @@ export const api = {
           titre: s.titre || '',
           artiste: s.artiste || 'Artiste Inconnu',
           audio: s.audio || '',
-          imageAlbum: s.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+          imageAlbum: s.imageAlbum || '/images/titan-t.png',
         }));
       }
     } catch {
@@ -36,7 +36,7 @@ export const api = {
         titre: s.titre || '',
         artiste: s.artiste || 'Artiste Inconnu',
         audio: s.audio || '',
-        imageAlbum: s.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+        imageAlbum: s.imageAlbum || '/images/titan-t.png',
       }));
     } catch {
       const res3 = await authFetch('/song/get/all');
@@ -66,7 +66,7 @@ export const api = {
           audio: s.audio || '',
           imageAlbum:
             s.imageAlbum ||
-            '/assets/aistudio/titan-t_5e7aeea7.png',
+            '/images/titan-t.png',
         }));
       }
     } catch {
@@ -146,7 +146,7 @@ export const api = {
             titre: resolvedTitre,
             artiste: resolvedArtiste,
             audio: resolvedAudio,
-            imageAlbum: payload.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+            imageAlbum: payload.imageAlbum || '/images/titan-t.png',
           },
         };
       } catch (err: unknown) {
@@ -183,7 +183,7 @@ export const api = {
         titre: resolvedTitre,
         artiste: resolvedArtiste,
         audio: resolvedAudio,
-        imageAlbum: payload.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+        imageAlbum: payload.imageAlbum || '/images/titan-t.png',
       },
     };
   },
@@ -423,7 +423,7 @@ export const api = {
           trackingId: a.trackingId || a.trackingIdAlbum || '',
           titreAlbum: a.titreAlbum || '',
           nomArtiste: a.nomArtiste || '',
-          imageAlbum: a.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+          imageAlbum: a.imageAlbum || '/images/titan-t.png',
           songs: a.songs || [],
         }));
       }
@@ -441,7 +441,7 @@ export const api = {
         trackingId: a.trackingId || a.trackingIdAlbum || '',
         titreAlbum: a.titreAlbum || '',
         nomArtiste: a.nomArtiste || '',
-        imageAlbum: a.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+        imageAlbum: a.imageAlbum || '/images/titan-t.png',
         songs: a.songs || [],
       }));
     } catch {
@@ -1130,22 +1130,23 @@ export const api = {
 
   // ================= STATS =================
   async getStats(): Promise<DashboardStats> {
-    try {
-      const res = await authFetch('/api/stats');
-      if (res.ok) return await res.json();
-    } catch {
-      // Fallback
+    if (!isStaticDeployment()) {
+      try {
+        const res = await authFetch('/api/stats');
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          return await res.json();
+        }
+      } catch {
+        // Fallback
+      }
     }
     return {
-      songsCount: 4,
-      playlistsCount: 3,
-      albumsCount: 2,
-      notificationsCount: 1,
-      totalPlays: 8760,
-      mostLikedSong: {
-        titre: 'Bad-Boy-feat.Aya-Nakamura',
-        total_liked: 1,
-      },
+      songsCount: 0,
+      playlistsCount: 0,
+      albumsCount: 0,
+      notificationsCount: 0,
+      totalPlays: 0,
     };
   },
 
@@ -1627,24 +1628,49 @@ export const api = {
     errorMessage?: string;
     lastChecked?: string;
   }> {
-    try {
-      const res = await authFetch('/api/backend/status');
-      if (res.ok) {
-        const data = await res.json();
-        const clientMode = localStorage.getItem('backend_client_mode');
-        if (clientMode === 'browser_direct') {
-          data.mode = 'browser_direct';
+    const clientTarget = (
+      localStorage.getItem('backend_target_url') || DEFINITIVE_BACKEND_URL
+    ).replace(/\/$/, '');
+
+    if (!isStaticDeployment()) {
+      try {
+        const res = await authFetch('/api/backend/status');
+        const contentType = res.headers.get('content-type') || '';
+        if (res.ok && contentType.includes('application/json')) {
+          const data = await res.json();
+          const clientMode = localStorage.getItem('backend_client_mode');
+          if (clientMode === 'browser_direct') {
+            data.mode = 'browser_direct';
+          }
+          return data;
         }
-        return data;
+      } catch {
+        // Fallback to direct Render health check
+      }
+    }
+
+    const start = performance.now();
+    try {
+      const healthRes = await fetch(`${clientTarget}/health`);
+      if (healthRes.ok) {
+        return {
+          targetUrl: clientTarget,
+          swaggerUrl: `${clientTarget}/swagger-ui/index.html`,
+          isConnected: true,
+          mode: 'browser_direct',
+          latency: Math.round(performance.now() - start),
+          lastChecked: new Date().toISOString(),
+        };
       }
     } catch {
-      // Fallback
+      // ignore probe failure
     }
+
     return {
-      targetUrl: 'https://titan-tune-backend-kd.onrender.com',
-      swaggerUrl: 'https://titan-tune-backend-kd.onrender.com/swagger-ui/index.html',
+      targetUrl: clientTarget,
+      swaggerUrl: `${clientTarget}/swagger-ui/index.html`,
       isConnected: false,
-      mode: 'proxy_with_fallback',
+      mode: isStaticDeployment() ? 'browser_direct' : 'proxy_with_fallback',
       errorMessage: 'Backend inaccessible',
     };
   },
@@ -1658,6 +1684,15 @@ export const api = {
     swaggerUrl: string;
     mode: 'proxy_with_fallback' | 'proxy_strict' | 'browser_direct' | 'mock';
   }> {
+    const fallbackUrl = (payload.targetUrl || DEFINITIVE_BACKEND_URL).replace(/\/$/, '');
+    if (isStaticDeployment()) {
+      return {
+        success: true,
+        targetUrl: fallbackUrl,
+        swaggerUrl: `${fallbackUrl}/swagger-ui/index.html`,
+        mode: payload.mode || 'browser_direct',
+      };
+    }
     const res = await authFetch('/api/backend/config', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

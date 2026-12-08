@@ -297,7 +297,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                       className="w-16 h-16 rounded-xl object-cover border border-gray-100 shadow-xs group-hover:scale-102 transition-transform"
                       onError={(e) => {
                         (e.target as HTMLImageElement).src =
-                          '/assets/aistudio/titan-t_5e7aeea7.png';
+                          '/images/titan-t.png';
                       }}
                     />
                     <button

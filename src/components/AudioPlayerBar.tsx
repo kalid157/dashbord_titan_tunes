@@ -244,7 +244,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 className="w-12 h-12 rounded-xl object-cover border border-white/10 shrink-0 shadow-md"
                 onError={(e) => {
                   (e.target as HTMLImageElement).src =
-                    '/assets/aistudio/titan-t_5e7aeea7.png';
+                    '/images/titan-t.png';
                 }}
               />
 
@@ -509,7 +509,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                     className="w-8 h-8 rounded-lg object-cover shrink-0"
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
-                        '/assets/aistudio/titan-t_5e7aeea7.png';
+                        '/images/titan-t.png';
                     }}
                   />
                   <div className="flex-1 min-w-0">

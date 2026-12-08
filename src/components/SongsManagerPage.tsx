@@ -464,7 +464,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                   {/* Artwork & Play button */}
                   <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#FFFFFF] dark:bg-gray-900 mb-2 group/thumb shadow-2xs border border-gray-100 dark:border-gray-800">
                     <img
-                      src={song.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
+                      src={song.imageAlbum || '/images/titan-t.png'}
                       alt={song.titre}
                       className={`w-full h-full group-hover/thumb:scale-105 transition-transform duration-300 ${
                         !song.imageAlbum || song.imageAlbum.includes('titan-t')
@@ -473,7 +473,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                       }`}
                       onError={(e) => {
                         const img = e.target as HTMLImageElement;
-                        img.src = '/assets/aistudio/titan-t_5e7aeea7.png';
+                        img.src = '/images/titan-t.png';
                         img.className = 'w-full h-full object-contain p-3 bg-[#FFFFFF] group-hover/thumb:scale-105 transition-transform duration-300';
                       }}
                     />
@@ -657,7 +657,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                   {/* Play / Artwork */}
                   <div className="relative shrink-0 w-12 h-12 rounded-lg overflow-hidden group/img bg-[#FFFFFF]">
                     <img
-                      src={song.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png'}
+                      src={song.imageAlbum || '/images/titan-t.png'}
                       alt={song.titre}
                       className={`w-full h-full ${
                         !song.imageAlbum || song.imageAlbum.includes('titan-t')
@@ -666,7 +666,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                       }`}
                       onError={(e) => {
                         const img = e.target as HTMLImageElement;
-                        img.src = '/assets/aistudio/titan-t_5e7aeea7.png';
+                        img.src = '/images/titan-t.png';
                         img.className = 'w-full h-full object-contain p-1.5 bg-[#FFFFFF]';
                       }}
                     />

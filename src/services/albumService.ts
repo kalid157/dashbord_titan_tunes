@@ -31,7 +31,7 @@ export const albumService = {
       trackingIdAlbum: a.trackingIdAlbum || a.trackingId || '',
       titreAlbum: a.titreAlbum || 'Album sans titre',
       nomArtiste: a.nomArtiste || 'Artiste',
-      imageAlbum: a.imageAlbum || '/assets/aistudio/titan-t_5e7aeea7.png',
+      imageAlbum: a.imageAlbum || '/images/titan-t.png',
       order: a.order !== undefined ? a.order : idx,
       isFree: a.isFree !== undefined ? a.isFree : (idx === 0),
       isVip: a.isVip !== undefined ? a.isVip : (idx > 0),
