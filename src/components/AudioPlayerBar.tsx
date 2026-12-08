@@ -474,9 +474,10 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
             <button
               type="button"
               onClick={() => setShowQueueDrawer(false)}
-              className="text-gray-400 hover:text-white text-xs p-1"
+              className="text-gray-400 hover:text-white text-xs p-1 flex items-center justify-center cursor-pointer"
+              aria-label="Fermer la file"
             >
-              ✕
+              <X size={15} />
             </button>
           </div>
 

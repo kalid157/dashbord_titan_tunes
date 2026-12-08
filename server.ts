@@ -479,20 +479,46 @@ function verifyAdminCredentials(login: string, password: string): boolean {
   return loginValid && passValid;
 }
 
-interface AdminSessionPayload {
+type PortalRole = 'ADMIN' | 'ARTIST';
+
+interface PortalSessionPayload {
   sub: string;
-  role: 'ADMIN';
+  role: PortalRole;
+  artistTrackingId?: string;
+  alias?: string;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  description?: string;
+  connectionCode?: string;
   jti: string;
   iat: number;
   exp: number;
 }
 
-function signAdminToken(login: string): { token: string; expiresAt: number } {
+function signPortalToken(user: {
+  login: string;
+  role: PortalRole;
+  artistTrackingId?: string;
+  alias?: string;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  description?: string;
+  connectionCode?: string;
+}): { token: string; expiresAt: number } {
   const now = Date.now();
   const expiresAt = now + SESSION_TTL_MS;
-  const payload: AdminSessionPayload = {
-    sub: login,
-    role: 'ADMIN',
+  const payload: PortalSessionPayload = {
+    sub: user.login,
+    role: user.role,
+    artistTrackingId: user.artistTrackingId,
+    alias: user.alias,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    description: user.description,
+    connectionCode: user.connectionCode,
     jti: crypto.randomBytes(16).toString('hex'),
     iat: now,
     exp: expiresAt,
@@ -505,7 +531,7 @@ function signAdminToken(login: string): { token: string; expiresAt: number } {
   return { token: `${encodedPayload}.${signature}`, expiresAt };
 }
 
-function verifyAdminToken(token: string): AdminSessionPayload | null {
+function verifyPortalToken(token: string): PortalSessionPayload | null {
   const parts = token.split('.');
   if (parts.length !== 2) return null;
   const [encodedPayload, signature] = parts;
@@ -523,8 +549,13 @@ function verifyAdminToken(token: string): AdminSessionPayload | null {
   }
 
   try {
-    const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as AdminSessionPayload;
-    if (!parsed || typeof parsed.sub !== 'string' || parsed.role !== 'ADMIN' || !parsed.jti) {
+    const parsed = JSON.parse(Buffer.from(encodedPayload, 'base64url').toString('utf8')) as PortalSessionPayload;
+    if (
+      !parsed ||
+      typeof parsed.sub !== 'string' ||
+      (parsed.role !== 'ADMIN' && parsed.role !== 'ARTIST') ||
+      !parsed.jti
+    ) {
       return null;
     }
     if (typeof parsed.exp !== 'number' || Date.now() > parsed.exp) {
@@ -546,7 +577,9 @@ function extractBearerToken(req: Request): string | null {
   return match ? match[1].trim() : null;
 }
 
-function requireAdminAuth(req: Request, res: Response, next: express.NextFunction) {
+type AuthedRequest = Request & { portalUser?: PortalSessionPayload };
+
+function requirePortalAuth(req: Request, res: Response, next: express.NextFunction) {
   if (req.method === 'OPTIONS') {
     return next();
   }
@@ -559,7 +592,7 @@ function requireAdminAuth(req: Request, res: Response, next: express.NextFunctio
       message: 'Authentification requise pour accéder à cette ressource.',
     });
   }
-  const session = verifyAdminToken(token);
+  const session = verifyPortalToken(token);
   if (!session) {
     res.setHeader('X-Auth-Status', 'portal-unauthorized');
     return res.status(401).json({
@@ -568,11 +601,136 @@ function requireAdminAuth(req: Request, res: Response, next: express.NextFunctio
       message: 'Session invalide ou expirée. Veuillez vous reconnecter.',
     });
   }
-  (req as Request & { adminUser?: AdminSessionPayload }).adminUser = session;
+  (req as AuthedRequest).portalUser = session;
   return next();
 }
 
-app.post('/api/auth/login', (req: Request, res: Response) => {
+function requireAdminOnly(req: Request, res: Response, next: express.NextFunction) {
+  if (req.method === 'OPTIONS') {
+    return next();
+  }
+  const session = (req as AuthedRequest).portalUser;
+  if (!session || session.role !== 'ADMIN') {
+    return res.status(403).json({
+      success: false,
+      message: 'Action réservée aux administrateurs.',
+    });
+  }
+  return next();
+}
+
+async function authenticateArtistAccount(
+  loginInput: string,
+  password: string
+): Promise<{
+  login: string;
+  role: 'ARTIST';
+  artistTrackingId: string;
+  alias: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  description: string;
+  connectionCode: string;
+} | null> {
+  if (backendMode !== 'mock') {
+    try {
+      let artistsList: any[] = [];
+      const artRes = await fetch(`${targetBackendUrl}/user/allArtist`, {
+        headers: { accept: 'application/json', 'bypass-tunnel-reminder': 'true', 'user-agent': 'localtunnel' },
+      }).catch(() => null);
+      if (artRes && artRes.ok) {
+        const parsed = await artRes.json().catch(() => []);
+        artistsList = Array.isArray(parsed) ? parsed : parsed.artists || [];
+      }
+
+      let resolvedEmail = loginInput.trim();
+      if (!resolvedEmail.includes('@')) {
+        const lowered = resolvedEmail.toLowerCase();
+        const byAlias = artistsList.find(
+          (a) =>
+            (a.alias && String(a.alias).toLowerCase() === lowered) ||
+            (a.connectionCode && String(a.connectionCode).toLowerCase() === lowered)
+        );
+        if (byAlias?.email) {
+          resolvedEmail = String(byAlias.email).trim();
+        }
+      }
+
+      const loginRes = await fetch(`${targetBackendUrl}/user/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          accept: 'application/json',
+          'bypass-tunnel-reminder': 'true',
+          'user-agent': 'localtunnel',
+        },
+        body: JSON.stringify({ email: resolvedEmail, password }),
+      }).catch(() => null);
+
+      if (loginRes && loginRes.ok) {
+        const loginData = await loginRes.json().catch(() => null);
+        if (loginData && loginData.token) {
+          const userTrackingId = String(loginData.trackingId || '').trim();
+          const userEmail = String(loginData.email || resolvedEmail).trim().toLowerCase();
+          const matchedArtist = artistsList.find(
+            (a) =>
+              (userTrackingId && (a.trackingId === userTrackingId || a.id === userTrackingId)) ||
+              (userEmail && a.email && String(a.email).trim().toLowerCase() === userEmail)
+          );
+          if (!matchedArtist) {
+            throw new Error('NOT_AN_ARTIST');
+          }
+          const alias =
+            matchedArtist.alias ||
+            `${loginData.firstName || matchedArtist.firstName || ''} ${loginData.lastName || matchedArtist.lastName || ''}`.trim() ||
+            userEmail;
+          return {
+            login: alias,
+            role: 'ARTIST',
+            artistTrackingId: matchedArtist.trackingId || matchedArtist.id || userTrackingId,
+            alias,
+            email: matchedArtist.email || loginData.email || resolvedEmail,
+            firstName: matchedArtist.firstName || loginData.firstName || '',
+            lastName: matchedArtist.lastName || loginData.lastName || '',
+            description: matchedArtist.description || '',
+            connectionCode: matchedArtist.connectionCode || matchedArtist.activation_code || 'ART-KEY',
+          };
+        }
+      }
+    } catch (err) {
+      if (err instanceof Error && err.message === 'NOT_AN_ARTIST') {
+        throw err;
+      }
+    }
+  }
+
+  // Local fallback artist login when backend is offline / mock mode
+  const lowered = loginInput.trim().toLowerCase();
+  const localArtist = artists.find(
+    (a) => a.email.toLowerCase() === lowered || a.alias.toLowerCase() === lowered
+  );
+  if (
+    localArtist &&
+    ((localArtist.password && localArtist.password === password) ||
+      (localArtist.connectionCode && localArtist.connectionCode === password))
+  ) {
+    return {
+      login: localArtist.alias,
+      role: 'ARTIST',
+      artistTrackingId: localArtist.trackingId,
+      alias: localArtist.alias,
+      email: localArtist.email,
+      firstName: localArtist.firstName,
+      lastName: localArtist.lastName,
+      description: localArtist.description,
+      connectionCode: localArtist.connectionCode,
+    };
+  }
+  return null;
+}
+
+app.post('/api/auth/login', async (req: Request, res: Response) => {
   const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
   const now = Date.now();
   const attempt = loginAttemptsByIp.get(clientIp);
@@ -604,37 +762,57 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
     });
   }
 
-  if (!verifyAdminCredentials(trimmedLogin, rawPassword)) {
-    const current = loginAttemptsByIp.get(clientIp);
-    if (!current || now >= current.resetAt) {
-      loginAttemptsByIp.set(clientIp, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
-    } else {
-      current.count += 1;
-    }
-    return res.status(401).json({
-      success: false,
-      message: 'Identifiant ou mot de passe incorrect.',
+  if (verifyAdminCredentials(trimmedLogin, rawPassword)) {
+    loginAttemptsByIp.delete(clientIp);
+    const { token, expiresAt } = signPortalToken({ login: trimmedLogin, role: 'ADMIN' });
+    return res.json({
+      success: true,
+      token,
+      expiresAt,
+      user: {
+        login: trimmedLogin,
+        role: 'ADMIN',
+      },
     });
   }
 
-  loginAttemptsByIp.delete(clientIp);
-  const { token, expiresAt } = signAdminToken(trimmedLogin);
+  try {
+    const artistUser = await authenticateArtistAccount(trimmedLogin, rawPassword);
+    if (artistUser) {
+      loginAttemptsByIp.delete(clientIp);
+      const { token, expiresAt } = signPortalToken(artistUser);
+      return res.json({
+        success: true,
+        token,
+        expiresAt,
+        user: artistUser,
+      });
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message === 'NOT_AN_ARTIST') {
+      return res.status(403).json({
+        success: false,
+        message: 'Ce compte est un compte auditeur, pas un compte artiste enregistré.',
+      });
+    }
+  }
 
-  return res.json({
-    success: true,
-    token,
-    expiresAt,
-    user: {
-      login: trimmedLogin,
-      role: 'ADMIN',
-    },
+  const current = loginAttemptsByIp.get(clientIp);
+  if (!current || now >= current.resetAt) {
+    loginAttemptsByIp.set(clientIp, { count: 1, resetAt: now + LOGIN_WINDOW_MS });
+  } else {
+    current.count += 1;
+  }
+  return res.status(401).json({
+    success: false,
+    message: 'Identifiant ou mot de passe incorrect.',
   });
 });
 
 app.post('/api/auth/logout', (req: Request, res: Response) => {
   const token = extractBearerToken(req);
   if (token) {
-    const session = verifyAdminToken(token);
+    const session = verifyPortalToken(token);
     if (session?.jti) {
       revokedTokenIds.add(session.jti);
     }
@@ -642,22 +820,32 @@ app.post('/api/auth/logout', (req: Request, res: Response) => {
   return res.json({ success: true });
 });
 
-app.get('/api/auth/me', requireAdminAuth, (req: Request, res: Response) => {
-  const adminUser = (req as Request & { adminUser?: AdminSessionPayload }).adminUser;
+app.get('/api/auth/me', requirePortalAuth, (req: Request, res: Response) => {
+  const portalUser = (req as AuthedRequest).portalUser;
   return res.json({
     authenticated: true,
-    user: {
-      login: adminUser?.sub,
-      role: adminUser?.role,
-    },
+    user: portalUser
+      ? {
+          login: portalUser.sub,
+          role: portalUser.role,
+          artistTrackingId: portalUser.artistTrackingId,
+          alias: portalUser.alias,
+          email: portalUser.email,
+          firstName: portalUser.firstName,
+          lastName: portalUser.lastName,
+          description: portalUser.description,
+          connectionCode: portalUser.connectionCode,
+        }
+      : null,
   });
 });
 
-// Protect all admin API, backend control, and Swagger proxy/fallback routes
+// Protect all portal API, backend control, approvals, and Swagger proxy/fallback routes
 app.use(
   [
     '/api/backend',
     '/api/stats',
+    '/api/approvals',
     '/song',
     '/songEcouter',
     '/playlist',
@@ -669,12 +857,364 @@ app.use(
     '/categories',
     '/category',
     '/stats',
+    '/suivre',
     '/favoris',
     '/home',
     '/v3/api-docs',
   ],
-  requireAdminAuth
+  requirePortalAuth
 );
+
+// Role-based access guards (ARTIST cannot invoke admin-only mutations or direct Swagger publish)
+app.post('/api/backend/config', requireAdminOnly);
+app.post(['/albums/create', '/album/create', '/song/create'], requireAdminOnly);
+app.delete(['/albums/delete/:trackingId', '/album/delete/:trackingId', '/song/delete/:trackingIdSong', '/song/delete', '/playlist/delete/:id'], requireAdminOnly);
+app.post('/user/registerArtist', requireAdminOnly);
+app.get('/user/allClient', requireAdminOnly);
+app.post(['/categorie/create', '/categories/create', '/category/create'], requireAdminOnly);
+app.all(['/categorie/delete/:trackingId', '/categories/delete/:trackingId'], requireAdminOnly);
+app.post('/notification/broadcast', requireAdminOnly);
+app.put('/home/config', requireAdminOnly);
+app.patch(['/albums/:trackingId/access', '/album/:trackingId/access', '/albums/:trackingId/reset', '/album/:trackingId/reset', '/song/:trackingId/access', '/songs/:trackingId/access', '/song/:trackingId/reset', '/songs/:trackingId/reset'], requireAdminOnly);
+app.post(['/playlist/create/:trackingIdClient', '/playlist/addSong'], requireAdminOnly);
+app.all(['/playlist/changeVisibilite/:trackingIdPlaylist', '/playlist/removeSongForPlaylist/:trackingIdPlaylist/:trackingIdSong', '/playlist/update/:trackingIdClient/:trackingIdPlaylist'], requireAdminOnly);
+
+// ==========================================
+// APPROVALS QUEUE (ARTIST SUBMISSIONS -> ADMIN APPROVAL)
+// ==========================================
+
+interface PendingSubmissionRecord {
+  id: string;
+  type: 'ALBUM' | 'SONG';
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  artistTrackingId: string;
+  artistName: string;
+  artistEmail?: string;
+  titreAlbum?: string;
+  imageAlbum?: string;
+  genre?: string;
+  annee?: number;
+  titre?: string;
+  audio?: string;
+  albumTrackingId?: string;
+  albumTitle?: string;
+  categorieTrackingId?: string;
+  nomCategorie?: string;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectionReason?: string;
+  publishedTrackingId?: string;
+}
+
+const dataStorageDir = path.resolve(process.cwd(), 'data');
+const approvalsFilePath = path.resolve(dataStorageDir, 'approvals.json');
+
+function loadApprovalsFromDisk(): PendingSubmissionRecord[] {
+  if (!approvalsFilePath.startsWith(dataStorageDir + path.sep)) {
+    return [];
+  }
+  try {
+    if (!fs.existsSync(dataStorageDir)) {
+      fs.mkdirSync(dataStorageDir, { recursive: true });
+    }
+    if (!fs.existsSync(approvalsFilePath)) {
+      return [];
+    }
+    const raw = fs.readFileSync(approvalsFilePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveApprovalsToDisk(list: PendingSubmissionRecord[]): void {
+  if (!approvalsFilePath.startsWith(dataStorageDir + path.sep)) {
+    return;
+  }
+  if (!fs.existsSync(dataStorageDir)) {
+    fs.mkdirSync(dataStorageDir, { recursive: true });
+  }
+  fs.writeFileSync(approvalsFilePath, JSON.stringify(list, null, 2), 'utf8');
+}
+
+app.get('/api/approvals', (req: Request, res: Response) => {
+  const session = (req as AuthedRequest).portalUser;
+  const all = loadApprovalsFromDisk();
+  if (session?.role === 'ARTIST') {
+    const filtered = all.filter((s) => s.artistTrackingId === session.artistTrackingId);
+    return res.json({ success: true, submissions: filtered });
+  }
+  const qArtist = typeof req.query.artistTrackingId === 'string' ? req.query.artistTrackingId.trim() : '';
+  const submissions = qArtist ? all.filter((s) => s.artistTrackingId === qArtist) : all;
+  return res.json({ success: true, submissions });
+});
+
+app.post('/api/approvals', (req: Request, res: Response) => {
+  const session = (req as AuthedRequest).portalUser;
+  const body = req.body || {};
+  const type = body.type === 'ALBUM' || body.type === 'SONG' ? body.type : null;
+  if (!type) {
+    return res.status(400).json({ success: false, message: 'Type de demande invalide (ALBUM ou SONG).' });
+  }
+
+  const artistTrackingId =
+    session?.role === 'ARTIST'
+      ? String(session.artistTrackingId || '').trim()
+      : String(body.artistTrackingId || '').trim();
+  const artistName =
+    session?.role === 'ARTIST'
+      ? String(session.alias || session.sub || 'Artiste').trim()
+      : String(body.artistName || 'Artiste').trim();
+
+  if (!artistTrackingId) {
+    return res.status(400).json({ success: false, message: 'Identifiant artiste requis.' });
+  }
+
+  if (type === 'ALBUM') {
+    const titreAlbum = String(body.titreAlbum || '').trim();
+    if (!titreAlbum) {
+      return res.status(400).json({ success: false, message: "Le titre de l'album est requis." });
+    }
+  } else {
+    const titre = String(body.titre || '').trim();
+    const audio = String(body.audio || '').trim();
+    const albumTrackingId = String(body.albumTrackingId || '').trim();
+    const categorieTrackingId = String(body.categorieTrackingId || '').trim();
+    if (!titre || !audio || !albumTrackingId || !categorieTrackingId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Titre, audio, album et catégorie sont requis pour soumettre un morceau.',
+      });
+    }
+  }
+
+  const newRecord: PendingSubmissionRecord = {
+    id: `sub_${crypto.randomUUID()}`,
+    type,
+    status: 'PENDING',
+    artistTrackingId,
+    artistName,
+    artistEmail: session?.email || (typeof body.artistEmail === 'string' ? body.artistEmail.trim() : undefined),
+    titreAlbum: typeof body.titreAlbum === 'string' ? body.titreAlbum.trim() : undefined,
+    imageAlbum: typeof body.imageAlbum === 'string' ? body.imageAlbum.trim() : undefined,
+    genre: typeof body.genre === 'string' ? body.genre.trim() : undefined,
+    annee: typeof body.annee === 'number' ? body.annee : undefined,
+    titre: typeof body.titre === 'string' ? body.titre.trim() : undefined,
+    audio: typeof body.audio === 'string' ? body.audio.trim() : undefined,
+    albumTrackingId: typeof body.albumTrackingId === 'string' ? body.albumTrackingId.trim() : undefined,
+    albumTitle: typeof body.albumTitle === 'string' ? body.albumTitle.trim() : undefined,
+    categorieTrackingId: typeof body.categorieTrackingId === 'string' ? body.categorieTrackingId.trim() : undefined,
+    nomCategorie: typeof body.nomCategorie === 'string' ? body.nomCategorie.trim() : undefined,
+    createdAt: new Date().toISOString(),
+  };
+
+  const current = loadApprovalsFromDisk();
+  current.unshift(newRecord);
+  saveApprovalsToDisk(current);
+
+  return res.status(201).json({
+    success: true,
+    message:
+      type === 'ALBUM'
+        ? "Votre album a été transmis à l'administrateur pour validation avant publication."
+        : "Votre morceau a été transmis à l'administrateur pour validation avant publication.",
+    submission: newRecord,
+  });
+});
+
+app.post('/api/approvals/:id/approve', requireAdminOnly, async (req: Request, res: Response) => {
+  const session = (req as AuthedRequest).portalUser;
+  const { id } = req.params;
+  const current = loadApprovalsFromDisk();
+  const idx = current.findIndex((s) => s.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ success: false, message: 'Demande introuvable.' });
+  }
+  const target = current[idx];
+  if (target.status !== 'PENDING') {
+    return res.status(409).json({ success: false, message: 'Cette demande a déjà été traitée.' });
+  }
+
+  let publishedTrackingId = '';
+  const forwardHeaders = {
+    'Content-Type': 'application/json',
+    accept: '*/*',
+    'bypass-tunnel-reminder': 'true',
+    'user-agent': 'localtunnel',
+  };
+
+  if (target.type === 'ALBUM') {
+    const payload = {
+      titreAlbum: target.titreAlbum || 'Album sans titre',
+      artisteTrackingId: target.artistTrackingId,
+      imageAlbum:
+        target.imageAlbum ||
+        'https://images.unsplash.com/photo-1614613535308-eb5fbd3d2c17?auto=format&fit=crop&w=600&q=80',
+      nomArtiste: target.artistName,
+      genre: target.genre || 'Afrobeats',
+      annee: target.annee || new Date().getFullYear(),
+    };
+
+    let publishedOnSwagger = false;
+    if (backendMode !== 'mock') {
+      try {
+        const forwardRes = await fetch(`${targetBackendUrl}/albums/create`, {
+          method: 'POST',
+          headers: forwardHeaders,
+          body: JSON.stringify(payload),
+        });
+        if (forwardRes.ok) {
+          const data = await forwardRes.json().catch(() => ({}));
+          publishedTrackingId =
+            data.trackingId || data.trackingIdAlbum || data.album?.trackingId || '';
+          publishedOnSwagger = true;
+        } else if (backendMode === 'proxy_strict') {
+          const errText = await forwardRes.text().catch(() => '');
+          return res.status(502).json({
+            success: false,
+            message: errText || `Le backend Swagger a refusé la création (HTTP ${forwardRes.status}).`,
+          });
+        }
+      } catch (err) {
+        if (backendMode === 'proxy_strict') {
+          return res.status(502).json({
+            success: false,
+            message: err instanceof Error ? err.message : 'Backend Swagger inaccessible.',
+          });
+        }
+      }
+    }
+
+    if (!publishedOnSwagger) {
+      const tid = generateUuid();
+      albums.unshift({
+        trackingIdAlbum: tid,
+        trackingId: tid,
+        titreAlbum: payload.titreAlbum,
+        artisteTrackingId: payload.artisteTrackingId,
+        nomArtiste: payload.nomArtiste,
+        imageAlbum: payload.imageAlbum,
+        genre: payload.genre,
+        annee: payload.annee,
+        songs: [],
+        createdAt: new Date().toISOString(),
+      });
+      publishedTrackingId = tid;
+    }
+  } else {
+    const payload = {
+      titre: target.titre || 'Morceau sans titre',
+      audio: target.audio || '',
+      albumTrackingId: target.albumTrackingId || '',
+      categorieTrackingId: target.categorieTrackingId || '',
+      artiste: target.artistName,
+      imageAlbum: target.imageAlbum || '',
+      genre: target.nomCategorie || '',
+    };
+
+    let publishedOnSwagger = false;
+    if (backendMode !== 'mock') {
+      try {
+        const forwardRes = await fetch(`${targetBackendUrl}/song/create`, {
+          method: 'POST',
+          headers: forwardHeaders,
+          body: JSON.stringify(payload),
+        });
+        if (forwardRes.ok) {
+          const data = await forwardRes.json().catch(() => ({}));
+          publishedTrackingId =
+            data.trackingId || data.trackingIdSong || data.song?.trackingIdSong || '';
+          publishedOnSwagger = true;
+        } else if (backendMode === 'proxy_strict') {
+          const errText = await forwardRes.text().catch(() => '');
+          return res.status(502).json({
+            success: false,
+            message: errText || `Le backend Swagger a refusé la création (HTTP ${forwardRes.status}).`,
+          });
+        }
+      } catch (err) {
+        if (backendMode === 'proxy_strict') {
+          return res.status(502).json({
+            success: false,
+            message: err instanceof Error ? err.message : 'Backend Swagger inaccessible.',
+          });
+        }
+      }
+    }
+
+    if (!publishedOnSwagger) {
+      const tid = generateUuid();
+      songs.unshift({
+        trackingIdSong: tid,
+        trackingId: tid,
+        titre: payload.titre,
+        artiste: payload.artiste,
+        audio: payload.audio,
+        albumTrackingId: payload.albumTrackingId,
+        categorieTrackingId: payload.categorieTrackingId,
+        nomCategorie: target.nomCategorie,
+        imageAlbum: payload.imageAlbum || '/images/titan-t.png',
+        genre: target.nomCategorie || 'Afrobeats',
+        createdAt: new Date().toISOString(),
+        plays: 0,
+      });
+      publishedTrackingId = tid;
+    }
+  }
+
+  const updated: PendingSubmissionRecord = {
+    ...target,
+    status: 'APPROVED',
+    reviewedAt: new Date().toISOString(),
+    reviewedBy: session?.sub || 'admin',
+    publishedTrackingId,
+  };
+  current[idx] = updated;
+  saveApprovalsToDisk(current);
+
+  return res.json({
+    success: true,
+    message:
+      target.type === 'ALBUM'
+        ? `Album « ${target.titreAlbum} » approuvé et publié sur Swagger.`
+        : `Morceau « ${target.titre} » approuvé et publié sur Swagger.`,
+    submission: updated,
+    publishedTrackingId,
+  });
+});
+
+app.post('/api/approvals/:id/reject', requireAdminOnly, (req: Request, res: Response) => {
+  const session = (req as AuthedRequest).portalUser;
+  const { id } = req.params;
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  const current = loadApprovalsFromDisk();
+  const idx = current.findIndex((s) => s.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ success: false, message: 'Demande introuvable.' });
+  }
+  const target = current[idx];
+  if (target.status !== 'PENDING') {
+    return res.status(409).json({ success: false, message: 'Cette demande a déjà été traitée.' });
+  }
+
+  const updated: PendingSubmissionRecord = {
+    ...target,
+    status: 'REJECTED',
+    reviewedAt: new Date().toISOString(),
+    reviewedBy: session?.sub || 'admin',
+    rejectionReason: reason || undefined,
+  };
+  current[idx] = updated;
+  saveApprovalsToDisk(current);
+
+  return res.json({
+    success: true,
+    message: 'Demande refusée.',
+    submission: updated,
+  });
+});
 
 // ==========================================
 // SWAGGER BACKEND PROXY & HEALTHCHECK
@@ -899,8 +1439,8 @@ app.patch(['/song/:trackingId/reset', '/songs/:trackingId/reset'], (req: Request
   });
 });
 
-// Proxy Middleware for /song, /songEcouter, /playlist, /album, /albums, /notification, /user, /categorie, /categories, /stats, /favoris, /home, /v3/api-docs
-app.use(['/song', '/songEcouter', '/playlist', '/album', '/albums', '/notification', '/user', '/categorie', '/categories', '/category', '/stats', '/favoris', '/home', '/v3/api-docs'], async (req: Request, res: Response, next) => {
+// Proxy Middleware for /song, /songEcouter, /playlist, /album, /albums, /notification, /user, /categorie, /categories, /stats, /suivre, /favoris, /home, /v3/api-docs
+app.use(['/song', '/songEcouter', '/playlist', '/album', '/albums', '/notification', '/user', '/categorie', '/categories', '/category', '/stats', '/suivre', '/favoris', '/home', '/v3/api-docs'], async (req: Request, res: Response, next) => {
   if (backendMode === 'mock') {
     return next();
   }
@@ -1978,6 +2518,50 @@ app.get('/stats/nbrLikeForOneSong/:songTrackingId', (req: Request, res: Response
   );
   const count = song?.likes !== undefined ? song.likes : 0;
   return res.json(count);
+});
+
+// 4. /stats/totalEcouteAll - Nombre total d'écoutes sur la plateforme
+app.get('/stats/totalEcouteAll', (_req: Request, res: Response) => {
+  const total = songs.reduce((sum, s) => sum + (s.plays || 0), 0);
+  return res.json(total);
+});
+
+// 5. /suivre/nbrFollowers/{trackingIdArtiste} - Nombre de followers d'un artiste
+app.get('/suivre/nbrFollowers/:trackingIdArtiste', (_req: Request, res: Response) => {
+  return res.json(0);
+});
+
+// 6. /playlist/allSongForOne/{id} - Chansons d'une playlist
+app.get('/playlist/allSongForOne/:id', (req: Request, res: Response) => {
+  const pl = playlists.find((p) => p.trackingIdPlaylist === req.params.id);
+  if (!pl) return res.json([]);
+  return res.json(pl.songs || []);
+});
+
+// 7. /playlist/delete/{id} - Supprimer une playlist
+app.delete('/playlist/delete/:id', (req: Request, res: Response) => {
+  const idx = playlists.findIndex((p) => p.trackingIdPlaylist === req.params.id);
+  if (idx === -1) {
+    return res.status(404).json({ success: false, message: 'Playlist introuvable' });
+  }
+  playlists.splice(idx, 1);
+  return res.json({ success: true, message: 'Playlist supprimée avec succès' });
+});
+
+// 8. /song/getAllForOne/{trackingIdArtiste} - Chansons d'un artiste
+app.get('/song/getAllForOne/:trackingIdArtiste', (req: Request, res: Response) => {
+  const { trackingIdArtiste } = req.params;
+  const artistAlbumIds = new Set(
+    albums
+      .filter((a) => a.artisteTrackingId === trackingIdArtiste)
+      .flatMap((a) => [a.trackingId, a.trackingIdAlbum].filter(Boolean) as string[])
+  );
+  const matched = songs.filter(
+    (s) =>
+      (s.albumTrackingId && artistAlbumIds.has(s.albumTrackingId)) ||
+      (s.albumId && artistAlbumIds.has(s.albumId))
+  );
+  return res.json(matched);
 });
 
 // ==========================================

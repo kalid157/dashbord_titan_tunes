@@ -12,9 +12,12 @@ import {
   Code2,
   Copy,
   Check,
+  X,
+  Clock,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { Song, Album, Category, BackendConfig } from '../types';
+import { approvalService } from '../services/approvalService';
+import { Song, Album, Category, BackendConfig, PendingSubmission } from '../types';
 
 interface AddSongPageProps {
   onBack: () => void;
@@ -29,6 +32,13 @@ interface AddSongPageProps {
   onRefreshCategories?: () => void;
   backendConfig?: BackendConfig;
   showEndpoints?: boolean;
+  isArtistMode?: boolean;
+  lockedArtist?: {
+    trackingId: string;
+    name: string;
+    email?: string;
+  };
+  onSubmissionCreated?: (submission: PendingSubmission) => void;
 }
 
 export const AddSongPage: React.FC<AddSongPageProps> = ({
@@ -43,6 +53,9 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
   onNavigateToCategories,
   onRefreshCategories,
   showEndpoints = false,
+  isArtistMode = false,
+  lockedArtist,
+  onSubmissionCreated,
 }) => {
   const [titre, setTitre] = useState('');
   const [audioUrl, setAudioUrl] = useState('');
@@ -147,6 +160,33 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
     setSuccessResponse(null);
 
     try {
+      if (isArtistMode) {
+        const res = await approvalService.submitSongForApproval({
+          artistTrackingId: lockedArtist?.trackingId || selectedAlbum?.artisteTrackingId || '',
+          artistName: lockedArtist?.name || selectedAlbum?.nomArtiste || 'Artiste',
+          artistEmail: lockedArtist?.email,
+          titre: titre.trim(),
+          audio: audioUrl.trim(),
+          albumTrackingId: albumTrackingId.trim(),
+          albumTitle: selectedAlbum?.titreAlbum,
+          categorieTrackingId: categorieTrackingId.trim(),
+          nomCategorie: selectedCategory?.nomCategorie,
+          imageAlbum: selectedAlbum?.imageAlbum,
+        });
+
+        setSuccessResponse({
+          trackingId: res.submission.id,
+          titre: titre.trim(),
+          audio: audioUrl.trim(),
+          artiste: lockedArtist?.name || selectedAlbum?.nomArtiste || 'Artiste',
+          origin: 'pending_approval',
+        });
+        if (onSubmissionCreated) {
+          onSubmissionCreated(res.submission);
+        }
+        return;
+      }
+
       const result = await api.createSong({
         titre: titre.trim(),
         audio: audioUrl.trim(),
@@ -219,20 +259,30 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
         </button>
 
         <div className="text-center">
-          <h2 className="text-base sm:text-lg font-bold text-gray-900">Créer un morceau</h2>
-          {showEndpoints && (
+          <h2 className="text-base sm:text-lg font-bold text-gray-900">
+            {isArtistMode ? 'Soumettre un morceau' : 'Créer un morceau'}
+          </h2>
+          {showEndpoints && !isArtistMode && (
             <span className="text-[11px] font-mono text-amber-600 bg-amber-50 px-2 py-0.5 rounded">
               POST /song/create
             </span>
           )}
         </div>
 
-        {/* Espace vide pour garder le titre centré (Exemple Meiway supprimé) */}
         <div className="w-16" />
       </div>
 
+      {isArtistMode && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+          <Clock size={16} className="text-[#D97706] shrink-0 mt-0.5" />
+          <span>
+            Tout morceau soumis depuis votre espace artiste est d&apos;abord vérifié et approuvé par l&apos;administrateur avant sa publication sur le catalogue.
+          </span>
+        </div>
+      )}
+
       {/* Swagger Documentation Header Banner - Uniquement si mode endpoints activé */}
-      {showEndpoints && (
+      {showEndpoints && !isArtistMode && (
         <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200/80 space-y-2">
           <div className="flex items-center justify-between text-xs font-bold text-orange-900">
             <span className="flex items-center gap-1.5">
@@ -262,9 +312,13 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-emerald-800 font-bold text-sm">
               <CheckCircle2 size={20} className="text-emerald-600" />
-              <span>Morceau « {successResponse.titre} » créé avec succès !</span>
+              <span>
+                {successResponse.origin === 'pending_approval'
+                  ? `Morceau « ${successResponse.titre} » soumis pour approbation administrateur !`
+                  : `Morceau « ${successResponse.titre} » créé avec succès !`}
+              </span>
             </div>
-            {showEndpoints && successResponse.origin && (
+            {showEndpoints && successResponse.origin && successResponse.origin !== 'pending_approval' && (
               <span className="text-[10px] font-mono px-2 py-0.5 rounded font-bold bg-emerald-200 text-emerald-900">
                 {successResponse.origin === 'swagger_real' ? 'Backend Swagger :8081' : 'Synchronisé'}
               </span>
@@ -386,16 +440,18 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
                 onClick={() =>
                   setAudioUrl('https://dn710201.ca.archive.org/0/items/darkmp3-ru-meiway-200-zoblazo/darkmp3-ru-meiway-ahibebou.mp3')
                 }
-                className="text-[10px] px-2 py-0.5 rounded bg-orange-50 hover:bg-orange-100 text-orange-800 font-medium border border-orange-200 transition cursor-pointer"
+                className="text-[10px] px-2 py-0.5 rounded bg-orange-50 hover:bg-orange-100 text-orange-800 font-medium border border-orange-200 transition cursor-pointer inline-flex items-center gap-1"
               >
-                🎵 Son Démo 1
+                <Music size={10} />
+                <span>Son Démo 1</span>
               </button>
               <button
                 type="button"
                 onClick={() => setAudioUrl('https://cdn.freesound.org/previews/708/708899_11861866-lq.mp3')}
-                className="text-[10px] px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium transition cursor-pointer"
+                className="text-[10px] px-2 py-0.5 rounded bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium transition cursor-pointer inline-flex items-center gap-1"
               >
-                🎵 Chill Loop MP3
+                <Music size={10} />
+                <span>Chill Loop MP3</span>
               </button>
             </div>
           </div>
@@ -524,25 +580,27 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
                     <span className="text-gray-400">Aucune catégorie sélectionnée</span>
                   )}
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setIsQuickCategoryModalOpen(true)}
-                      className="text-amber-700 hover:text-amber-900 font-bold flex items-center gap-1 cursor-pointer"
-                    >
-                      <Plus size={12} />
-                      <span>Ajouter une catégorie</span>
-                    </button>
-                    {onNavigateToCategories && (
+                  {!isArtistMode && (
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={onNavigateToCategories}
-                        className="text-gray-500 hover:text-gray-800 text-[10px] underline cursor-pointer"
+                        onClick={() => setIsQuickCategoryModalOpen(true)}
+                        className="text-amber-700 hover:text-amber-900 font-bold flex items-center gap-1 cursor-pointer"
                       >
-                        Gérer
+                        <Plus size={12} />
+                        <span>Ajouter une catégorie</span>
                       </button>
-                    )}
-                  </div>
+                      {onNavigateToCategories && (
+                        <button
+                          type="button"
+                          onClick={onNavigateToCategories}
+                          className="text-gray-500 hover:text-gray-800 text-[10px] underline cursor-pointer"
+                        >
+                          Gérer
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -560,7 +618,11 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
               ) : (
                 <>
                   <Music size={16} />
-                  <span>Créer le morceau</span>
+                  <span>
+                    {isArtistMode
+                      ? 'Envoyer pour approbation administrateur'
+                      : 'Créer le morceau'}
+                  </span>
                 </>
               )}
             </button>
@@ -657,9 +719,10 @@ export const AddSongPage: React.FC<AddSongPageProps> = ({
               </div>
               <button
                 onClick={() => setIsQuickCategoryModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600 text-sm font-bold cursor-pointer"
+                className="text-gray-400 hover:text-gray-600 text-sm font-bold cursor-pointer p-1 rounded-lg hover:bg-gray-100 transition flex items-center justify-center"
+                aria-label="Fermer"
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
 

@@ -57,6 +57,12 @@
   force = true
 
 [[redirects]]
+  from = "/suivre/*"
+  to = "https://titan-tune-backend-kd.onrender.com/suivre/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
   from = "/favoris/*"
   to = "https://titan-tune-backend-kd.onrender.com/favoris/:splat"
   status = 200

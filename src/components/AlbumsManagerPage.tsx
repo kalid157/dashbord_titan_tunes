@@ -16,8 +16,12 @@ import {
   RefreshCw,
   X,
   User,
+  Lock,
+  Unlock,
+  Zap,
+  Clock,
 } from 'lucide-react';
-import { Album, Song, Artist } from '../types';
+import { Album, Song, Artist, PendingSubmission } from '../types';
 import { api } from '../services/api';
 
 interface AlbumsManagerPageProps {
@@ -32,6 +36,8 @@ interface AlbumsManagerPageProps {
   onAlbumUpdated?: (album: Album) => void;
   onNavigateAddSongToAlbum?: (albumTrackingId: string) => void;
   showEndpoints?: boolean;
+  isArtistMode?: boolean;
+  pendingSubmissions?: PendingSubmission[];
 }
 
 export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
@@ -46,8 +52,11 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
   onAlbumUpdated,
   onNavigateAddSongToAlbum,
   showEndpoints = false,
+  isArtistMode = false,
+  pendingSubmissions = [],
 }) => {
   const [selectedAlbum, setSelectedAlbum] = useState<Album | null>(null);
+  const albumSubmissions = pendingSubmissions.filter((s) => s.type === 'ALBUM');
 
   // Helper: Find all songs assigned to this album via albumTrackingId
   const getAlbumSongs = (alb: Album): Song[] => {
@@ -113,7 +122,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
       });
 
       if (res.success && res.album) {
-        setStatusMsg({ text: `Album "${res.album.titreAlbum}" mis à jour avec succès ✅`, type: 'success' });
+        setStatusMsg({ text: `Album "${res.album.titreAlbum}" mis à jour avec succès`, type: 'success' });
         if (onAlbumUpdated) onAlbumUpdated(res.album);
         if (selectedAlbum?.trackingId === tid || selectedAlbum?.trackingIdAlbum === tid) {
           setSelectedAlbum(res.album);
@@ -168,7 +177,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
           nomArtiste: res.nomArtiste || imageUpdatingAlbum.nomArtiste,
           titreAlbum: res.titreAlbum || imageUpdatingAlbum.titreAlbum,
         };
-        setStatusMsg({ text: "Image de l'album remplacée avec succès sur MinIO ✅", type: 'success' });
+        setStatusMsg({ text: "Image de l'album remplacée avec succès sur MinIO", type: 'success' });
         if (onAlbumUpdated) onAlbumUpdated(updatedAlb);
         if (selectedAlbum?.trackingId === tid || selectedAlbum?.trackingIdAlbum === tid) {
           setSelectedAlbum(updatedAlb);
@@ -199,7 +208,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
       // Calls Swagger: DELETE /albums/delete/{trackingId}
       const res = await api.deleteAlbum(targetId);
       if (res.success) {
-        setStatusMsg({ text: `Album "${deleteTargetAlbum.titreAlbum}" supprimé avec succès ✅`, type: 'success' });
+        setStatusMsg({ text: `Album "${deleteTargetAlbum.titreAlbum}" supprimé avec succès`, type: 'success' });
         if (onAlbumDeleted) onAlbumDeleted(targetId);
         if (selectedAlbum?.trackingId === targetId || selectedAlbum?.trackingIdAlbum === targetId) {
           setSelectedAlbum(null);
@@ -239,14 +248,14 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {onNavigateToAccessManager && (
+          {!isArtistMode && onNavigateToAccessManager && (
             <button
               type="button"
               onClick={onNavigateToAccessManager}
               className="p-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 transition flex items-center gap-1.5 text-xs px-2.5 font-bold shadow-xs cursor-pointer"
               title="Gérer les albums gratuits et VIP"
             >
-              <span>🔒</span>
+              <Lock size={13} />
               <span className="hidden sm:inline">Accès VIP/Gratuit</span>
             </button>
           )}
@@ -255,7 +264,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
             className="p-1.5 rounded-xl bg-[#00BFA6] text-white hover:bg-[#00a892] transition flex items-center gap-1 text-xs px-2.5 font-medium shadow-xs cursor-pointer"
           >
             <Plus size={15} />
-            <span>Créer album</span>
+            <span>{isArtistMode ? 'Soumettre album' : 'Créer album'}</span>
           </button>
         </div>
       </div>
@@ -274,6 +283,52 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
             <AlertCircle size={16} className="text-red-600 shrink-0" />
           )}
           <span>{statusMsg.text}</span>
+        </div>
+      )}
+
+      {isArtistMode && albumSubmissions.length > 0 && (
+        <div className="bg-white rounded-2xl border border-amber-200 p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+            <Clock size={14} className="text-[#D97706]" />
+            <span>Mes demandes d&apos;albums ({albumSubmissions.length})</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {albumSubmissions.map((sub) => (
+              <div
+                key={sub.id}
+                className="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <img
+                    src={sub.imageAlbum || '/images/titan-t.png'}
+                    alt={sub.titreAlbum || 'Album'}
+                    className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-900 truncate">{sub.titreAlbum}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {new Date(sub.createdAt).toLocaleDateString('fr-FR')}
+                    </p>
+                  </div>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                    sub.status === 'PENDING'
+                      ? 'bg-amber-100 text-amber-800'
+                      : sub.status === 'APPROVED'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  {sub.status === 'PENDING'
+                    ? 'En attente'
+                    : sub.status === 'APPROVED'
+                    ? 'Approuvé'
+                    : 'Refusé'}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 
@@ -315,18 +370,21 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                         {alb.genre || 'Album'}
                       </span>
                       {alb.isFree && (
-                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 px-1.5 py-0.5 rounded">
-                          🆓 Gratuit
+                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                          <Unlock size={10} />
+                          <span>Gratuit</span>
                         </span>
                       )}
                       {alb.isVip && (
-                        <span className="text-[10px] font-bold text-red-800 bg-red-100/80 px-1.5 py-0.5 rounded">
-                          🔒 VIP
+                        <span className="text-[10px] font-bold text-red-800 bg-red-100/80 px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                          <Lock size={10} />
+                          <span>VIP</span>
                         </span>
                       )}
                       {alb.isOverridden && (
-                        <span className="text-[9px] font-bold text-orange-700 bg-orange-100 px-1 py-0.5 rounded">
-                          ⚡ Forcé
+                        <span className="text-[9px] font-bold text-orange-700 bg-orange-100 px-1 py-0.5 rounded inline-flex items-center gap-0.5">
+                          <Zap size={9} />
+                          <span>Forcé</span>
                         </span>
                       )}
                     </div>
@@ -388,41 +446,43 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1">
-                  {/* Edit Album Info */}
-                  <button
-                    type="button"
-                    onClick={(e) => handleOpenEdit(alb, e)}
-                    className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition flex items-center gap-1 text-xs cursor-pointer"
-                    title={showEndpoints ? "Modifier via PUT /albums/update/{trackingId}" : "Modifier l'album"}
-                  >
-                    <Edit2 size={13} />
-                    <span className="hidden sm:inline">Éditer</span>
-                  </button>
+                {!isArtistMode && (
+                  <div className="flex items-center gap-1">
+                    {/* Edit Album Info */}
+                    <button
+                      type="button"
+                      onClick={(e) => handleOpenEdit(alb, e)}
+                      className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50 transition flex items-center gap-1 text-xs cursor-pointer"
+                      title={showEndpoints ? "Modifier via PUT /albums/update/{trackingId}" : "Modifier l'album"}
+                    >
+                      <Edit2 size={13} />
+                      <span className="hidden sm:inline">Éditer</span>
+                    </button>
 
-                  {/* Update Album Image */}
-                  <button
-                    type="button"
-                    onClick={(e) => handleOpenImageUpdate(alb, e)}
-                    className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition flex items-center gap-1 text-xs cursor-pointer"
-                    title={showEndpoints ? "Image MinIO via PUT /albums/updateImage/{trackingId}" : "Photo"}
-                  >
-                    <ImageIcon size={13} />
-                    <span className="hidden sm:inline">Photo</span>
-                  </button>
+                    {/* Update Album Image */}
+                    <button
+                      type="button"
+                      onClick={(e) => handleOpenImageUpdate(alb, e)}
+                      className="p-1.5 rounded-lg text-blue-600 hover:bg-blue-50 transition flex items-center gap-1 text-xs cursor-pointer"
+                      title={showEndpoints ? "Image MinIO via PUT /albums/updateImage/{trackingId}" : "Photo"}
+                    >
+                      <ImageIcon size={13} />
+                      <span className="hidden sm:inline">Photo</span>
+                    </button>
 
-                  {/* Delete Album */}
-                  <button
-                    type="button"
-                    disabled={deletingId === currentTid}
-                    onClick={(e) => handleDeleteAlbum(alb, e)}
-                    className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition flex items-center gap-1 text-xs cursor-pointer"
-                    title={showEndpoints ? "Supprimer via DELETE /albums/delete/{trackingId}" : "Supprimer"}
-                  >
-                    <Trash2 size={13} />
-                    <span className="hidden sm:inline">Supprimer</span>
-                  </button>
-                </div>
+                    {/* Delete Album */}
+                    <button
+                      type="button"
+                      disabled={deletingId === currentTid}
+                      onClick={(e) => handleDeleteAlbum(alb, e)}
+                      className="p-1.5 rounded-lg text-red-500 hover:bg-red-50 transition flex items-center gap-1 text-xs cursor-pointer"
+                      title={showEndpoints ? "Supprimer via DELETE /albums/delete/{trackingId}" : "Supprimer"}
+                    >
+                      <Trash2 size={13} />
+                      <span className="hidden sm:inline">Supprimer</span>
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -726,14 +786,18 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
             })()}
 
             <div className="border-t pt-2 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={(e) => handleDeleteAlbum(selectedAlbum, e)}
-                className="text-xs text-red-500 hover:text-red-700 flex items-center gap-1 font-semibold"
-              >
-                <Trash2 size={13} />
-                <span>Supprimer</span>
-              </button>
+              {!isArtistMode ? (
+                <button
+                  type="button"
+                  onClick={(e) => handleDeleteAlbum(selectedAlbum, e)}
+                  className="text-xs text-red-500 hover:text-red-700 flex items-center gap-1 font-semibold"
+                >
+                  <Trash2 size={13} />
+                  <span>Supprimer</span>
+                </button>
+              ) : (
+                <span />
+              )}
               <div className="flex items-center gap-2">
                 {onNavigateAddSongToAlbum && (
                   <button

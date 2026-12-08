@@ -27,9 +27,12 @@ import {
   ChevronRight,
   TrendingUp,
   Heart,
+  Lock,
+  Globe,
+  Clock,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { Song, Playlist, Album, Category } from '../types';
+import { Song, Playlist, Album, Category, PendingSubmission } from '../types';
 
 interface SongsManagerPageProps {
   onBack: () => void;
@@ -42,6 +45,8 @@ interface SongsManagerPageProps {
   onSongDeleted: (trackingIdSong: string) => void;
   onSongUpdated: (song: Song) => void;
   showEndpoints?: boolean;
+  isArtistMode?: boolean;
+  pendingSubmissions?: PendingSubmission[];
 }
 
 export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
@@ -55,7 +60,10 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
   onSongDeleted,
   onSongUpdated,
   showEndpoints = false,
+  isArtistMode = false,
+  pendingSubmissions = [],
 }) => {
+  const songSubmissions = pendingSubmissions.filter((s) => s.type === 'SONG');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedGenre, setSelectedGenre] = useState('all');
 
@@ -152,7 +160,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
 
       if (res.success && res.song) {
         onSongUpdated(res.song);
-        setStatusMsg({ text: `Chanson "${res.song.titre}" mise à jour avec succès ✅`, type: 'success' });
+        setStatusMsg({ text: `Chanson "${res.song.titre}" mise à jour avec succès`, type: 'success' });
         setEditingSong(null);
       } else {
         setStatusMsg({ text: res.message || 'Erreur lors de la mise à jour de la chanson', type: 'error' });
@@ -186,7 +194,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
 
       if (res.success && res.song) {
         onSongUpdated(res.song);
-        setStatusMsg({ text: `Fichier audio remplacé avec succès sur MinIO pour "${res.song.titre}" ✅`, type: 'success' });
+        setStatusMsg({ text: `Fichier audio remplacé avec succès sur MinIO pour "${res.song.titre}"`, type: 'success' });
         setAudioUpdatingSong(null);
       } else {
         setStatusMsg({ text: res.message || 'Erreur lors du remplacement de l\'audio', type: 'error' });
@@ -208,7 +216,7 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
       const res = await api.deleteSong(targetId);
       if (res.success) {
         onSongDeleted(targetId);
-        setStatusMsg({ text: `Chanson "${deleteTarget.titre}" supprimée avec succès ✅`, type: 'success' });
+        setStatusMsg({ text: `Chanson "${deleteTarget.titre}" supprimée avec succès`, type: 'success' });
         setDeleteTarget(null);
       } else {
         setStatusMsg({ text: res.message || 'Erreur lors de la suppression', type: 'error' });
@@ -271,14 +279,14 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
           )}
         </div>
         <div className="flex items-center gap-2">
-          {onNavigateToAccessManager && (
+          {!isArtistMode && onNavigateToAccessManager && (
             <button
               type="button"
               onClick={onNavigateToAccessManager}
               className="p-1.5 rounded-xl bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 transition flex items-center gap-1.5 text-xs px-2.5 font-bold shadow-xs cursor-pointer"
               title="Gérer les morceaux gratuits et VIP"
             >
-              <span>🔒</span>
+              <Lock size={13} />
               <span className="hidden sm:inline">Accès VIP/Gratuit</span>
             </button>
           )}
@@ -287,10 +295,49 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
             className="p-1.5 rounded-xl bg-[#FF8A00] text-white hover:bg-[#e07b00] transition flex items-center gap-1 text-xs px-2.5 font-medium shadow-xs cursor-pointer"
           >
             <Plus size={15} />
-            <span>Ajouter</span>
+            <span>{isArtistMode ? 'Soumettre' : 'Ajouter'}</span>
           </button>
         </div>
       </div>
+
+      {isArtistMode && songSubmissions.length > 0 && (
+        <div className="bg-white rounded-2xl border border-amber-200 p-4 space-y-2.5">
+          <div className="flex items-center gap-2 text-xs font-bold text-slate-900">
+            <Clock size={14} className="text-[#D97706]" />
+            <span>Mes morceaux soumis ({songSubmissions.length})</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {songSubmissions.map((sub) => (
+              <div
+                key={sub.id}
+                className="p-2.5 rounded-xl border border-slate-100 bg-slate-50 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-slate-900 truncate">{sub.titre}</p>
+                  <p className="text-[11px] text-slate-500 truncate">
+                    {sub.albumTitle || 'Album'} · {sub.nomCategorie || 'Genre'}
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-semibold shrink-0 ${
+                    sub.status === 'PENDING'
+                      ? 'bg-amber-100 text-amber-800'
+                      : sub.status === 'APPROVED'
+                      ? 'bg-emerald-100 text-emerald-800'
+                      : 'bg-red-100 text-red-700'
+                  }`}
+                >
+                  {sub.status === 'PENDING'
+                    ? 'En attente'
+                    : sub.status === 'APPROVED'
+                    ? 'Approuvé'
+                    : 'Refusé'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {statusMsg && (
         <div
@@ -534,43 +581,47 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                     <button
                       type="button"
                       onClick={() => onPlaySong(song)}
-                      className="p-1 hover:text-[#FF8A00] hover:bg-orange-50 dark:hover:bg-orange-950/30 rounded-lg transition"
+                      className="p-1 hover:text-[#FF8A00] hover:bg-orange-50 dark:hover:bg-orange-950/30 rounded-lg transition cursor-pointer"
                       title="Écouter"
                     >
                       <Play size={13} />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => handleInspectPlaylists(song)}
-                      className="p-1 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/30 rounded-lg transition"
-                      title="Playlists"
-                    >
-                      <ListMusic size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenUpdateAudio(song)}
-                      className="p-1 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded-lg transition"
-                      title="Remplacer audio"
-                    >
-                      <FileAudio size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenEdit(song)}
-                      className="p-1 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 rounded-lg transition"
-                      title="Modifier métadonnées"
-                    >
-                      <Edit2 size={13} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeleteTarget(song)}
-                      className="p-1 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition"
-                      title="Supprimer"
-                    >
-                      <Trash2 size={13} />
-                    </button>
+                    {!isArtistMode && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleInspectPlaylists(song)}
+                          className="p-1 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/30 rounded-lg transition cursor-pointer"
+                          title="Playlists"
+                        >
+                          <ListMusic size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenUpdateAudio(song)}
+                          className="p-1 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30 rounded-lg transition cursor-pointer"
+                          title="Remplacer audio"
+                        >
+                          <FileAudio size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEdit(song)}
+                          className="p-1 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 rounded-lg transition cursor-pointer"
+                          title="Modifier métadonnées"
+                        >
+                          <Edit2 size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(song)}
+                          className="p-1 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition cursor-pointer"
+                          title="Supprimer"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               );
@@ -724,36 +775,38 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                   </div>
 
                 {/* Action Buttons */}
-                <div className="flex items-center gap-1 shrink-0 ml-auto sm:ml-0">
-                  <button
-                    onClick={() => handleInspectPlaylists(song)}
-                    className="p-2 text-gray-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/40 rounded-lg transition cursor-pointer"
-                    title="Playlists associées"
-                  >
-                    <ListMusic size={16} />
-                  </button>
-                  <button
-                    onClick={() => handleOpenUpdateAudio(song)}
-                    className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition cursor-pointer"
-                    title="Remplacer le fichier audio"
-                  >
-                    <FileAudio size={16} />
-                  </button>
-                  <button
-                    onClick={() => handleOpenEdit(song)}
-                    className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition cursor-pointer"
-                    title="Modifier les détails du morceau"
-                  >
-                    <Edit2 size={16} />
-                  </button>
-                  <button
-                    onClick={() => setDeleteTarget(song)}
-                    className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition cursor-pointer"
-                    title="Supprimer le morceau"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
+                {!isArtistMode && (
+                  <div className="flex items-center gap-1 shrink-0 ml-auto sm:ml-0">
+                    <button
+                      onClick={() => handleInspectPlaylists(song)}
+                      className="p-2 text-gray-400 hover:text-purple-600 hover:bg-purple-50 dark:hover:bg-purple-950/40 rounded-lg transition cursor-pointer"
+                      title="Playlists associées"
+                    >
+                      <ListMusic size={16} />
+                    </button>
+                    <button
+                      onClick={() => handleOpenUpdateAudio(song)}
+                      className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-lg transition cursor-pointer"
+                      title="Remplacer le fichier audio"
+                    >
+                      <FileAudio size={16} />
+                    </button>
+                    <button
+                      onClick={() => handleOpenEdit(song)}
+                      className="p-2 text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded-lg transition cursor-pointer"
+                      title="Modifier les détails du morceau"
+                    >
+                      <Edit2 size={16} />
+                    </button>
+                    <button
+                      onClick={() => setDeleteTarget(song)}
+                      className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg transition cursor-pointer"
+                      title="Supprimer le morceau"
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -1105,8 +1158,9 @@ export const SongsManagerPage: React.FC<SongsManagerPageProps> = ({
                       <p className="font-semibold text-gray-900">{pl.titre}</p>
                       <p className="text-[10px] text-gray-400 font-mono">{pl.trackingIdPlaylist}</p>
                     </div>
-                    <span className="text-[10px] bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-medium">
-                      {pl.visibilite ? 'Publique 🌐' : 'Privée 🔒'}
+                    <span className="text-[10px] bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1">
+                      {pl.visibilite ? <Globe size={10} /> : <Lock size={10} />}
+                      <span>{pl.visibilite ? 'Publique' : 'Privée'}</span>
                     </span>
                   </div>
                 ))}

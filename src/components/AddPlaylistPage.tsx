@@ -84,7 +84,7 @@ export const AddPlaylistPage: React.FC<AddPlaylistPageProps> = ({
       });
 
       if (result.success && result.playlist) {
-        setSuccessMsg(`Dossier playlist "${result.playlist.titre}" créé avec succès ✅`);
+        setSuccessMsg(`Dossier playlist "${result.playlist.titre}" créé avec succès`);
         onPlaylistAdded(result.playlist);
         // Switch to Step 2: In the created folder, add songs directly!
         setCreatedPlaylist(result.playlist);
@@ -115,7 +115,7 @@ export const AddPlaylistPage: React.FC<AddPlaylistPageProps> = ({
       if (res.success && res.playlist) {
         setCreatedPlaylist(res.playlist);
         onPlaylistAdded(res.playlist);
-        setSuccessMsg(`Morceau "${song.titre}" ajouté au dossier ✅`);
+        setSuccessMsg(`Morceau "${song.titre}" ajouté au dossier`);
         setTimeout(() => setSuccessMsg(null), 2500);
       } else {
         setErrorMsg(res.message || 'Erreur lors de l\'ajout du morceau');
@@ -246,7 +246,7 @@ export const AddPlaylistPage: React.FC<AddPlaylistPageProps> = ({
                       title="Changer visibilité (PUT /playlist/changeVisibilite)"
                     >
                       {createdPlaylist.visibilite ? <Globe size={10} /> : <Lock size={10} />}
-                      <span>{createdPlaylist.visibilite ? 'Publique 🌐' : 'Privée 🔒'}</span>
+                      <span>{createdPlaylist.visibilite ? 'Publique' : 'Privée'}</span>
                     </button>
                   </div>
                   <h3 className="text-lg font-bold text-gray-900 mt-1">

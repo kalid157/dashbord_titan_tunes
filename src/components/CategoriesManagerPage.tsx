@@ -8,6 +8,7 @@ import {
   Check,
   Music,
   Code2,
+  X,
 } from 'lucide-react';
 import { Category, BackendConfig } from '../types';
 import { api } from '../services/api';
@@ -19,6 +20,7 @@ interface CategoriesManagerPageProps {
   onNavigateAddSongWithCategory?: (categoryTrackingId: string) => void;
   backendConfig?: BackendConfig;
   showEndpoints?: boolean;
+  isArtistMode?: boolean;
 }
 
 export const CategoriesManagerPage: React.FC<CategoriesManagerPageProps> = ({
@@ -27,6 +29,7 @@ export const CategoriesManagerPage: React.FC<CategoriesManagerPageProps> = ({
   onRefreshCategories,
   onNavigateAddSongWithCategory,
   showEndpoints = false,
+  isArtistMode = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
@@ -117,17 +120,19 @@ export const CategoriesManagerPage: React.FC<CategoriesManagerPageProps> = ({
           </div>
         </div>
 
-        <button
-          onClick={() => {
-            setIsCreateModalOpen(true);
-            setSuccessResult(null);
-            setErrorMsg(null);
-          }}
-          className="px-4 py-2.5 bg-[#FF8A00] text-white rounded-xl text-xs font-semibold hover:bg-[#e07b00] transition flex items-center gap-2 shadow-sm cursor-pointer"
-        >
-          <Plus size={16} />
-          <span>Nouvelle Catégorie</span>
-        </button>
+        {!isArtistMode && (
+          <button
+            onClick={() => {
+              setIsCreateModalOpen(true);
+              setSuccessResult(null);
+              setErrorMsg(null);
+            }}
+            className="px-4 py-2.5 bg-[#FF8A00] text-white rounded-xl text-xs font-semibold hover:bg-[#e07b00] transition flex items-center gap-2 shadow-sm cursor-pointer"
+          >
+            <Plus size={16} />
+            <span>Nouvelle Catégorie</span>
+          </button>
+        )}
       </div>
 
       {/* Swagger Documentation Box - Masqué par défaut sauf si showEndpoints activé */}
@@ -189,13 +194,15 @@ export const CategoriesManagerPage: React.FC<CategoriesManagerPageProps> = ({
                 </div>
               </div>
 
-              <button
-                onClick={() => handleDeleteCategory(cat)}
-                className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
-                title="Supprimer la catégorie"
-              >
-                <Trash2 size={14} />
-              </button>
+              {!isArtistMode && (
+                <button
+                  onClick={() => handleDeleteCategory(cat)}
+                  className="opacity-0 group-hover:opacity-100 p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition cursor-pointer"
+                  title="Supprimer la catégorie"
+                >
+                  <Trash2 size={14} />
+                </button>
+              )}
             </div>
 
             {/* Actions & bouton de création */}
@@ -242,9 +249,10 @@ export const CategoriesManagerPage: React.FC<CategoriesManagerPageProps> = ({
               </div>
               <button
                 onClick={() => setIsCreateModalOpen(false)}
-                className="text-gray-400 hover:text-gray-600 text-sm font-bold p-1 rounded-lg hover:bg-gray-100 transition cursor-pointer"
+                className="text-gray-400 hover:text-gray-600 text-sm font-bold p-1 rounded-lg hover:bg-gray-100 transition cursor-pointer flex items-center justify-center"
+                aria-label="Fermer"
               >
-                ✕
+                <X size={16} />
               </button>
             </div>
 

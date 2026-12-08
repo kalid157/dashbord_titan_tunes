@@ -42,8 +42,11 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
   onPlaylistsReload,
 }) => {
   const [selectedPlaylist, setSelectedPlaylist] = useState<Playlist | null>(null);
+  const [loadingPlaylistSongs, setLoadingPlaylistSongs] = useState(false);
   const [addSongModalPlaylist, setAddSongModalPlaylist] = useState<Playlist | null>(null);
   const [editingPlaylist, setEditingPlaylist] = useState<Playlist | null>(null);
+  const [deleteTargetPlaylist, setDeleteTargetPlaylist] = useState<Playlist | null>(null);
+  const [isDeletingPlaylist, setIsDeletingPlaylist] = useState(false);
   const [clientFilter, setClientFilter] = useState<string>('all');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -61,6 +64,39 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
     playlists: Playlist[];
     loading: boolean;
   } | null>(null);
+
+  const handleOpenPlaylistFolder = async (pl: Playlist) => {
+    setSelectedPlaylist(pl);
+    setLoadingPlaylistSongs(true);
+    try {
+      const liveSongs = await api.getPlaylistSongs(pl.trackingIdPlaylist);
+      if (liveSongs.length > 0 || !pl.songs || pl.songs.length === 0) {
+        const updated = { ...pl, songs: liveSongs.length > 0 ? liveSongs : pl.songs || [] };
+        setSelectedPlaylist(updated);
+      }
+    } catch {
+      // keep existing songs
+    } finally {
+      setLoadingPlaylistSongs(false);
+    }
+  };
+
+  const handleConfirmDeletePlaylist = async () => {
+    if (!deleteTargetPlaylist || isDeletingPlaylist) return;
+    setIsDeletingPlaylist(true);
+    try {
+      const res = await api.deletePlaylist(deleteTargetPlaylist.trackingIdPlaylist);
+      if (res.success) {
+        if (selectedPlaylist?.trackingIdPlaylist === deleteTargetPlaylist.trackingIdPlaylist) {
+          setSelectedPlaylist(null);
+        }
+        setDeleteTargetPlaylist(null);
+        onPlaylistsReload();
+      }
+    } finally {
+      setIsDeletingPlaylist(false);
+    }
+  };
 
   const handleInspectSongPlaylists = async (song: Song) => {
     setInspectingSong({ song, playlists: [], loading: true });
@@ -252,7 +288,7 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
                     title="Cliquer pour basculer la visibilité (/playlist/changeVisibilite)"
                   >
                     {pl.visibilite ? <Globe size={11} /> : <Lock size={11} />}
-                    <span>{pl.visibilite ? 'Publique 🌐' : 'Privée 🔒'}</span>
+                    <span>{pl.visibilite ? 'Publique' : 'Privée'}</span>
                   </button>
                 </div>
 
@@ -287,11 +323,11 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
             {/* Quick Action Toolbar */}
             <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
               <button
-                onClick={() => setSelectedPlaylist(pl)}
+                onClick={() => handleOpenPlaylistFolder(pl)}
                 className="text-[#FF6B6B] hover:text-[#fa5a5a] font-bold flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 transition cursor-pointer"
               >
                 <FolderOpen size={15} />
-                <span>Ouvrir le dossier ({pl.songs?.length || 0})</span>
+                <span>Ouvrir le dossier ({pl.songs?.length || pl.songIds?.length || 0})</span>
               </button>
 
               <div className="flex items-center gap-1.5">
@@ -312,6 +348,15 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
                   title="Modifier titre ou image (PUT /playlist/update)"
                 >
                   <Edit size={14} />
+                </button>
+
+                {/* Delete playlist (/playlist/delete/{id}) */}
+                <button
+                  onClick={() => setDeleteTargetPlaylist(pl)}
+                  className="text-gray-400 hover:text-red-600 p-1.5 rounded-xl hover:bg-red-50 transition cursor-pointer"
+                  title="Supprimer la playlist (DELETE /playlist/delete/{id})"
+                >
+                  <Trash2 size={14} />
                 </button>
               </div>
             </div>
@@ -345,7 +390,7 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
                       title="Cliquer pour changer la visibilité (PUT /playlist/changeVisibilite)"
                     >
                       {selectedPlaylist.visibilite ? <Globe size={10} /> : <Lock size={10} />}
-                      <span>{selectedPlaylist.visibilite ? 'Publique 🌐' : 'Privée 🔒'}</span>
+                      <span>{selectedPlaylist.visibilite ? 'Publique' : 'Privée'}</span>
                     </button>
                   </div>
                   <h3 className="text-base font-bold text-gray-900 mt-0.5">{selectedPlaylist.titre}</h3>
@@ -376,7 +421,12 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
             </div>
 
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-              {(!selectedPlaylist.songs || selectedPlaylist.songs.length === 0) ? (
+              {loadingPlaylistSongs ? (
+                <div className="text-center py-10 text-gray-400 text-xs">
+                  <RefreshCw className="mx-auto mb-2 text-[#FF6B6B] animate-spin" size={24} />
+                  <p>Chargement des morceaux (/playlist/allSongForOne)...</p>
+                </div>
+              ) : (!selectedPlaylist.songs || selectedPlaylist.songs.length === 0) ? (
                 <div className="text-center py-10 text-gray-400 text-xs">
                   <Music className="mx-auto mb-2 text-gray-300" size={28} />
                   <p className="font-semibold text-gray-700">Ce dossier est vide</p>
@@ -688,8 +738,9 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
                         <p className="text-[10px] text-gray-400 font-mono truncate">{pl.trackingIdPlaylist}</p>
                       </div>
                     </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 bg-purple-100 text-purple-800">
-                      {pl.visibilite ? 'Publique 🌐' : 'Privée 🔒'}
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-medium shrink-0 bg-purple-100 text-purple-800 inline-flex items-center gap-1">
+                      {pl.visibilite ? <Globe size={10} /> : <Lock size={10} />}
+                      <span>{pl.visibilite ? 'Publique' : 'Privée'}</span>
                     </span>
                   </div>
                 ))}
@@ -702,6 +753,43 @@ export const PlaylistsManagerPage: React.FC<PlaylistsManagerPageProps> = ({
             >
               Fermer
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Playlist Confirmation Modal (DELETE /playlist/delete/{id}) */}
+      {deleteTargetPlaylist && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-white rounded-3xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+                <Trash2 size={24} />
+              </div>
+              <h3 className="text-sm font-bold text-gray-900">
+                Supprimer cette playlist ?
+              </h3>
+              <p className="text-xs text-gray-500">
+                Confirmez la suppression de <strong>&quot;{deleteTargetPlaylist.titre}&quot;</strong>.
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetPlaylist(null)}
+                disabled={isDeletingPlaylist}
+                className="flex-1 py-2 text-xs font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeletePlaylist}
+                disabled={isDeletingPlaylist}
+                className="flex-1 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-xl cursor-pointer disabled:opacity-50"
+              >
+                {isDeletingPlaylist ? 'Suppression...' : 'Supprimer'}
+              </button>
+            </div>
           </div>
         </div>
       )}

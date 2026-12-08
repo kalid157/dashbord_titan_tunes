@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { X } from 'lucide-react';
 
 interface ToastProps {
   message: string;
@@ -33,9 +34,10 @@ export const Toast: React.FC<ToastProps> = ({
       <button
         type="button"
         onClick={onClose}
-        className="ml-2 text-white/80 hover:text-white font-bold text-xs cursor-pointer p-0.5"
+        className="ml-2 text-white/80 hover:text-white font-bold text-xs cursor-pointer p-0.5 flex items-center justify-center"
+        aria-label="Fermer"
       >
-        ✕
+        <X size={14} />
       </button>
     </div>
   );

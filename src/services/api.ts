@@ -75,6 +75,54 @@ export const api = {
     return [];
   },
 
+  async getSongsByArtist(
+    trackingIdArtiste: string,
+    fallbackSongs?: Song[],
+    fallbackAlbums?: Album[]
+  ): Promise<Song[]> {
+    const cleanId = (trackingIdArtiste || '').trim();
+    if (!cleanId) return [];
+    try {
+      const res = await authFetch(`/song/getAllForOne/${encodeURIComponent(cleanId)}`, {
+        headers: { accept: '*/*' },
+      });
+      if (res.ok) {
+        const text = await res.text();
+        if (text.trim()) {
+          const data = JSON.parse(text);
+          const rawSongs: any[] = Array.isArray(data) ? data : data.songs || [];
+          if (rawSongs.length > 0) {
+            return rawSongs.map((s) => ({
+              ...s,
+              trackingIdSong: s.trackingIdSong || s.trackingId || '',
+              trackingId: s.trackingId || s.trackingIdSong || '',
+              titre: s.titre || '',
+              artiste: s.artiste || 'Artiste Inconnu',
+              audio: s.audio || '',
+              imageAlbum: s.imageAlbum || '/images/titan-t.png',
+            }));
+          }
+        }
+      }
+    } catch {
+      // fallback to album/song filter
+    }
+
+    if (fallbackSongs && fallbackAlbums) {
+      const artistAlbumIds = new Set(
+        fallbackAlbums
+          .filter((a) => a.artisteTrackingId === cleanId)
+          .flatMap((a) => [a.trackingId, a.trackingIdAlbum].filter(Boolean) as string[])
+      );
+      return fallbackSongs.filter(
+        (s) =>
+          (s.albumTrackingId && artistAlbumIds.has(s.albumTrackingId)) ||
+          (s.albumId && artistAlbumIds.has(s.albumId))
+      );
+    }
+    return [];
+  },
+
   async getSong(trackingIdSong: string): Promise<Song> {
     const res = await authFetch(`/song/get/${trackingIdSong}`);
     const data = await res.json();
@@ -134,7 +182,7 @@ export const api = {
         return {
           ...data,
           success: isSuccess,
-          message: data.message || 'Morceau créé avec succès sur le backend Swagger ✅',
+          message: data.message || 'Morceau créé avec succès sur le backend Swagger',
           trackingId: resolvedTrackingId,
           titre: resolvedTitre,
           audio: resolvedAudio,
@@ -171,7 +219,7 @@ export const api = {
     return {
       ...data,
       success: isSuccess,
-      message: data.message || 'Morceau créé avec succès sur le backend Swagger ✅',
+      message: data.message || 'Morceau créé avec succès sur le backend Swagger',
       trackingId: resolvedTrackingId,
       titre: resolvedTitre,
       audio: resolvedAudio,
@@ -251,7 +299,7 @@ export const api = {
           method: 'DELETE',
           headers: { accept: '*/*' },
         });
-        return await parseDeleteRes(res, 'Chanson supprimée avec succès ✅');
+        return await parseDeleteRes(res, 'Chanson supprimée avec succès');
       } catch (err) {
         console.warn('Browser direct deleteSong failed, falling back to proxy', err);
       }
@@ -261,7 +309,7 @@ export const api = {
       method: 'DELETE',
       headers: { accept: '*/*' },
     });
-    return await parseDeleteRes(res, 'Chanson supprimée avec succès ✅');
+    return await parseDeleteRes(res, 'Chanson supprimée avec succès');
   },
 
   async updateSong(
@@ -318,22 +366,120 @@ export const api = {
 
   // ================= PLAYLISTS =================
   async getAllPlaylists(): Promise<Playlist[]> {
-    const res = await authFetch('/playlist/all');
-    const data = await res.json();
-    return data.playlists || [];
+    try {
+      const res = await authFetch('/playlist/all', { headers: { accept: '*/*' } });
+      if (!res.ok) return [];
+      const text = await res.text();
+      if (!text.trim()) return [];
+      const data = JSON.parse(text);
+      const rawList: any[] = Array.isArray(data) ? data : data.playlists || [];
+      return rawList.map((p) => {
+        const id = p.trackingIdPlaylist || p.trackingId || p.id || '';
+        const songIds = Array.isArray(p.songIds) ? p.songIds.map(String) : undefined;
+        const songsList: Song[] = Array.isArray(p.songs) ? p.songs : [];
+        return {
+          trackingIdPlaylist: id,
+          titre: p.titre || p.title || 'Playlist sans titre',
+          imageAlbum: p.imageAlbum || p.imageUrl || p.image || '/images/titan-t.png',
+          clientTrackingId: p.clientTrackingId || '',
+          visibilite: p.visibilite !== undefined ? Boolean(p.visibilite) : true,
+          songIds,
+          songs: songsList,
+          createdAt: p.createdAt,
+        };
+      });
+    } catch {
+      return [];
+    }
+  },
+
+  async getPlaylistSongs(playlistId: string): Promise<Song[]> {
+    const cleanId = (playlistId || '').trim();
+    if (!cleanId) return [];
+    try {
+      const res = await authFetch(`/playlist/allSongForOne/${encodeURIComponent(cleanId)}`, {
+        headers: { accept: '*/*' },
+      });
+      if (res.ok) {
+        const text = await res.text();
+        if (text.trim()) {
+          const data = JSON.parse(text);
+          const rawSongs: any[] = Array.isArray(data) ? data : data.songs || [];
+          return rawSongs.map((s) => ({
+            ...s,
+            trackingIdSong: s.trackingIdSong || s.trackingId || '',
+            trackingId: s.trackingId || s.trackingIdSong || '',
+            titre: s.titre || '',
+            artiste: s.artiste || 'Artiste Inconnu',
+            audio: s.audio || '',
+            imageAlbum: s.imageAlbum || '/images/titan-t.png',
+          }));
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  },
+
+  async deletePlaylist(playlistId: string): Promise<{ success: boolean; message: string }> {
+    const cleanId = (playlistId || '').trim();
+    if (!cleanId) {
+      return { success: false, message: 'Identifiant de playlist manquant' };
+    }
+    try {
+      const res = await authFetch(`/playlist/delete/${encodeURIComponent(cleanId)}`, {
+        method: 'DELETE',
+        headers: { accept: '*/*' },
+      });
+      const text = await res.text();
+      let data: any = {};
+      if (text.trim()) {
+        try {
+          data = JSON.parse(text);
+        } catch {
+          data = { message: text.trim() };
+        }
+      }
+      if (res.ok) {
+        return {
+          success: data.success !== false,
+          message: data.message || 'Playlist supprimée avec succès',
+        };
+      }
+      return {
+        success: false,
+        message: data.message || `Erreur serveur (HTTP ${res.status})`,
+      };
+    } catch (err) {
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Erreur réseau',
+      };
+    }
   },
 
   async getPlaylistsForClient(trackingIdClient: string): Promise<Playlist[]> {
     const res = await authFetch(`/playlist/allForOne/${trackingIdClient}`);
     const data = await res.json();
-    return data.playlists || [];
+    const rawList: any[] = Array.isArray(data) ? data : data.playlists || [];
+    return rawList.map((p) => ({
+      trackingIdPlaylist: p.trackingIdPlaylist || p.trackingId || '',
+      titre: p.titre || p.title || 'Playlist sans titre',
+      imageAlbum: p.imageAlbum || p.imageUrl || p.image || '/images/titan-t.png',
+      clientTrackingId: p.clientTrackingId || trackingIdClient,
+      visibilite: p.visibilite !== undefined ? Boolean(p.visibilite) : true,
+      songIds: Array.isArray(p.songIds) ? p.songIds.map(String) : undefined,
+      songs: Array.isArray(p.songs) ? p.songs : [],
+      createdAt: p.createdAt,
+    }));
   },
 
   async getPlaylist(trackingId: string): Promise<Playlist> {
     const res = await authFetch(`/playlist/get/${trackingId}`);
     const data = await res.json();
     if (!res.ok) throw new Error(data.message || 'Playlist introuvable');
-    return data.playlist;
+    return data.playlist || data;
   },
 
   async createPlaylist(
@@ -390,7 +536,17 @@ export const api = {
   async getAllPlaylistsForSong(trackingIdSong: string): Promise<Playlist[]> {
     const res = await authFetch(`/playlist/getAllSongForPlaylist/${trackingIdSong}`);
     const data = await res.json();
-    return data.playlists || [];
+    const rawList: any[] = Array.isArray(data) ? data : data.playlists || [];
+    return rawList.map((p) => ({
+      trackingIdPlaylist: p.trackingIdPlaylist || p.trackingId || '',
+      titre: p.titre || p.title || 'Playlist',
+      imageAlbum: p.imageAlbum || p.imageUrl || '/images/titan-t.png',
+      clientTrackingId: p.clientTrackingId || '',
+      visibilite: p.visibilite !== undefined ? Boolean(p.visibilite) : true,
+      songIds: Array.isArray(p.songIds) ? p.songIds.map(String) : undefined,
+      songs: Array.isArray(p.songs) ? p.songs : [],
+      createdAt: p.createdAt,
+    }));
   },
 
   async updatePlaylist(
@@ -509,7 +665,7 @@ export const api = {
 
       return {
         success: true,
-        message: data.message || 'Album créé avec succès sur le backend Swagger ✅',
+        message: data.message || 'Album créé avec succès sur le backend Swagger',
         trackingId: albumTrackingId,
         album: resolvedAlbum,
         origin: isFallback ? 'local_fallback' : 'swagger_real',
@@ -638,7 +794,7 @@ export const api = {
           method: 'DELETE',
           headers: { accept: '*/*' },
         });
-        return await parseDeleteRes(res, 'Album supprimé avec succès ✅');
+        return await parseDeleteRes(res, 'Album supprimé avec succès');
       } catch (err) {
         console.warn('Browser direct deleteAlbum failed, falling back to proxy', err);
       }
@@ -649,13 +805,13 @@ export const api = {
         method: 'DELETE',
         headers: { accept: '*/*' },
       });
-      return await parseDeleteRes(res, 'Album supprimé avec succès ✅');
+      return await parseDeleteRes(res, 'Album supprimé avec succès');
     } catch {
       const res = await authFetch(`/album/delete/${encodeURIComponent(cleanId)}`, {
         method: 'DELETE',
         headers: { accept: '*/*' },
       });
-      return await parseDeleteRes(res, 'Album supprimé avec succès ✅');
+      return await parseDeleteRes(res, 'Album supprimé avec succès');
     }
   },
 
@@ -972,7 +1128,7 @@ export const api = {
 
     return {
       success: resultData.success !== false,
-      message: resultData.message || `Artiste créé avec succès ! Code de connexion : ${resolvedConnectionCode} 🔑`,
+      message: resultData.message || `Artiste créé avec succès ! Code de connexion : ${resolvedConnectionCode}`,
       trackingId: resolvedTrackingId,
       artisteTrackingId: resolvedTrackingId,
       connectionCode: resolvedConnectionCode,
@@ -1303,6 +1459,58 @@ export const api = {
     return 0;
   },
 
+  // Swagger: GET /stats/totalEcouteAll - Nombre total d'écoutes sur la plateforme
+  async getTotalEcouteAll(): Promise<number> {
+    try {
+      const res = await authFetch('/stats/totalEcouteAll', { headers: { accept: '*/*' } });
+      if (res.ok) {
+        const text = (await res.text()).trim();
+        if (!text) return 0;
+        try {
+          const json = JSON.parse(text);
+          if (typeof json === 'number') return json;
+          if (typeof json?.totalEcoute === 'number') return json.totalEcoute;
+          if (typeof json?.count === 'number') return json.count;
+        } catch {
+          // plain numeric text
+        }
+        const parsed = parseInt(text, 10);
+        return isNaN(parsed) ? 0 : parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return 0;
+  },
+
+  // Swagger: GET /suivre/nbrFollowers/{trackingIdArtiste}
+  async getArtistFollowersCount(trackingIdArtiste: string): Promise<number> {
+    const cleanId = (trackingIdArtiste || '').trim();
+    if (!cleanId) return 0;
+    try {
+      const res = await authFetch(`/suivre/nbrFollowers/${encodeURIComponent(cleanId)}`, {
+        headers: { accept: '*/*' },
+      });
+      if (res.ok) {
+        const text = (await res.text()).trim();
+        if (!text) return 0;
+        try {
+          const json = JSON.parse(text);
+          if (typeof json === 'number') return json;
+          if (typeof json?.nbrFollowers === 'number') return json.nbrFollowers;
+          if (typeof json?.count === 'number') return json.count;
+        } catch {
+          // plain numeric text
+        }
+        const parsed = parseInt(text, 10);
+        return isNaN(parsed) ? 0 : parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return 0;
+  },
+
   // ================= SONG ECOUTER (/songEcouter/*) =================
   // Swagger: POST /songEcouter/register/{trackingIdUser}/{trackingIdSong}
   async registerSongListen(
@@ -1329,7 +1537,7 @@ export const api = {
           headers: { accept: '*/*' },
         });
         if (res.ok) {
-          return { success: true, message: 'Écoute enregistrée ✅' };
+          return { success: true, message: 'Écoute enregistrée' };
         }
       } catch (err) {
         console.warn('Browser direct registerSongListen failed, falling back to proxy', err);
@@ -1342,7 +1550,7 @@ export const api = {
         headers: { accept: '*/*' },
       });
       if (res.ok) {
-        return { success: true, message: 'Écoute enregistrée ✅' };
+        return { success: true, message: 'Écoute enregistrée' };
       }
       const errText = await res.text().catch(() => '');
       return {

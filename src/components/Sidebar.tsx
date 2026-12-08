@@ -6,24 +6,22 @@ import {
   Tag,
   ListMusic,
   BellRing,
-  PlusCircle,
-  Code2,
   Terminal,
   Radio,
-  ExternalLink,
   ChevronRight,
-  ShieldCheck,
   Eye,
   EyeOff,
   Smartphone,
   Monitor,
   X,
-  Sun,
-  Moon,
   Newspaper,
   LogOut,
+  Mic2,
+  LayoutDashboard,
+  SlidersHorizontal,
+  CheckCircle2,
 } from 'lucide-react';
-import { AdminRoute, DashboardStats, BackendConfig } from '../types';
+import { AdminRoute, DashboardStats, BackendConfig, PortalRole } from '../types';
 
 interface SidebarProps {
   currentRoute: AdminRoute;
@@ -40,6 +38,8 @@ interface SidebarProps {
   theme: 'light' | 'dark';
   onToggleTheme: () => void;
   adminLogin?: string;
+  userRole?: PortalRole;
+  pendingApprovalsCount?: number;
   onLogout?: () => void;
 }
 
@@ -55,88 +55,115 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onToggleMobileFrame,
   isMobileDrawerOpen,
   onCloseMobileDrawer,
-  theme,
-  onToggleTheme,
   adminLogin,
+  userRole = 'ADMIN',
+  pendingApprovalsCount = 0,
   onLogout,
 }) => {
-  const mainNavItems = [
+  const isArtist = userRole === 'ARTIST';
+
+  const adminNavItems = [
     {
       route: 'dashboard' as AdminRoute,
       label: 'Tableau de bord',
-      icon: Music,
-      customImg: '/images/titan-t.png',
+      icon: LayoutDashboard,
       count: undefined,
-      color: 'text-orange-500',
+    },
+    {
+      route: 'approvals' as AdminRoute,
+      label: 'Validations',
+      icon: CheckCircle2,
+      count: pendingApprovalsCount > 0 ? pendingApprovalsCount : undefined,
     },
     {
       route: 'manage_songs' as AdminRoute,
       label: 'Morceaux',
       icon: Music,
       count: stats.songsCount,
-      color: 'text-indigo-500',
     },
     {
       route: 'manage_albums' as AdminRoute,
       label: 'Albums',
       icon: Disc,
       count: stats.albumsCount,
-      color: 'text-teal-500',
     },
     {
       route: 'manage_artists' as AdminRoute,
       label: 'Artistes',
       icon: UserCheck,
       count: stats.artistsCount,
-      color: 'text-amber-500',
     },
     {
       route: 'manage_categories' as AdminRoute,
       label: 'Catégories',
       icon: Tag,
       count: stats.categoriesCount,
-      color: 'text-rose-500',
     },
     {
       route: 'manage_playlists' as AdminRoute,
       label: 'Playlists',
       icon: ListMusic,
       count: stats.playlistsCount,
-      color: 'text-blue-500',
     },
     {
       route: 'notification' as AdminRoute,
       label: 'Diffusions',
       icon: BellRing,
       count: stats.notificationsCount,
-      color: 'text-orange-500',
     },
     {
       route: 'news' as AdminRoute,
-      label: 'News',
+      label: 'Actualités',
       icon: Newspaper,
       count: undefined,
-      color: 'text-blue-600',
     },
   ];
 
-  const quickActions = [
+  const artistNavItems = [
     {
-      route: 'add_song' as AdminRoute,
-      label: 'Nouveau morceau',
-      color: 'hover:text-indigo-600 hover:bg-indigo-50',
+      route: 'dashboard' as AdminRoute,
+      label: 'Tableau de bord',
+      icon: LayoutDashboard,
+      count: undefined,
     },
     {
-      route: 'add_album' as AdminRoute,
-      label: 'Nouvel album',
-      color: 'hover:text-teal-600 hover:bg-teal-50',
+      route: 'manage_artists' as AdminRoute,
+      label: 'Mon profil artiste',
+      icon: UserCheck,
+      count: undefined,
     },
     {
-      route: 'register_artist' as AdminRoute,
-      label: 'Enregistrer artiste',
-      color: 'hover:text-amber-600 hover:bg-amber-50',
+      route: 'manage_albums' as AdminRoute,
+      label: 'Albums',
+      icon: Disc,
+      count: stats.albumsCount,
+    },
+    {
+      route: 'manage_songs' as AdminRoute,
+      label: 'Morceaux',
+      icon: Music,
+      count: stats.songsCount,
+    },
+    {
+      route: 'manage_categories' as AdminRoute,
+      label: 'Catégories',
+      icon: Tag,
+      count: stats.categoriesCount,
     },
   ];
+
+  const mainNavItems = isArtist ? artistNavItems : adminNavItems;
+
+  const quickActions = isArtist
+    ? [
+        { route: 'add_song' as AdminRoute, label: 'Soumettre un morceau' },
+        { route: 'add_album' as AdminRoute, label: 'Soumettre un album' },
+      ]
+    : [
+        { route: 'add_song' as AdminRoute, label: 'Ajouter un morceau' },
+        { route: 'add_album' as AdminRoute, label: 'Créer un album' },
+        { route: 'register_artist' as AdminRoute, label: 'Enregistrer un artiste' },
+      ];
 
   const handleItemClick = (route: AdminRoute) => {
     onNavigate(route);
@@ -144,84 +171,67 @@ export const Sidebar: React.FC<SidebarProps> = ({
   };
 
   const content = (
-    <div className="flex flex-col h-full bg-white border-r border-gray-200 select-none">
+    <div className="flex flex-col h-full bg-white border-r border-slate-200 select-none">
       {/* Brand Header */}
-      <div className="p-4 border-b border-gray-100 flex items-center justify-between">
-        <div
-          onClick={() => handleItemClick('dashboard')}
-          className="flex items-center gap-3 cursor-pointer group"
-        >
-          <div className="w-10 h-10 rounded-2xl bg-[#FF8A00] flex items-center justify-center text-white shadow-md shadow-orange-500/20 group-hover:scale-105 transition-transform shrink-0">
-            <Music size={20} strokeWidth={2.5} />
-          </div>
-          <div>
-            <div className="flex items-center gap-1.5">
-              <span className="font-extrabold tracking-tight text-gray-900 text-sm">
-                TITAN TUNES
-              </span>
-              <span className="text-[9px] font-bold uppercase tracking-wider bg-orange-100 text-[#FF8A00] px-1.5 py-0.5 rounded-full">
-                Admin
-              </span>
-            </div>
-            <p className="text-[11px] text-gray-400 font-medium truncate">
-              Studio & Catalogue
-            </p>
-          </div>
-        </div>
-
-        {/* Mobile close button */}
+      <div className="px-4 h-14 border-b border-slate-200/80 flex items-center justify-between shrink-0">
         <button
-          onClick={onCloseMobileDrawer}
-          className="lg:hidden p-1.5 text-gray-400 hover:text-gray-700 rounded-lg"
+          type="button"
+          onClick={() => handleItemClick('dashboard')}
+          className="flex items-center gap-2.5 cursor-pointer text-left"
         >
-          <X size={20} />
+          <img
+            src="/images/titan-t.png"
+            alt="Titan Tunes"
+            className="w-7 h-7 object-contain shrink-0"
+          />
+          <span className="font-display font-bold tracking-tight text-slate-900 text-sm whitespace-nowrap">
+            Titan Tunes
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onCloseMobileDrawer}
+          className="lg:hidden p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
+          aria-label="Fermer le menu"
+        >
+          <X size={18} />
         </button>
       </div>
 
       {/* Scrollable Nav Area */}
-      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-6">
-        {/* Navigation Group */}
+      <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {/* Main Navigation */}
         <div>
-          <div className="px-3 mb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-            Navigation
+          <div className="px-2.5 mb-1.5 text-[11px] font-medium text-slate-400">
+            Catalogue
           </div>
-          <nav className="space-y-1">
+          <nav className="space-y-0.5">
             {mainNavItems.map((item) => {
               const Icon = item.icon;
               const isActive = currentRoute === item.route;
               return (
                 <button
                   key={item.route}
+                  type="button"
                   onClick={() => handleItemClick(item.route)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[13px] transition-colors cursor-pointer ${
                     isActive
-                      ? 'bg-[#FF8A00] text-white shadow-sm shadow-orange-500/20'
-                      : 'text-gray-600 hover:text-gray-900 hover:bg-gray-50'
+                      ? 'bg-slate-900 text-white font-semibold dark:bg-[#EA580C]'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium'
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {'customImg' in item && item.customImg ? (
-                      <span className="w-5 h-5 rounded-full bg-[#FFFFFF] p-0.5 flex items-center justify-center shrink-0 shadow-2xs">
-                        <img
-                          src={item.customImg}
-                          alt={item.label}
-                          className="w-full h-full object-contain"
-                        />
-                      </span>
-                    ) : (
-                      <Icon
-                        size={17}
-                        className={isActive ? 'text-white' : item.color}
-                      />
-                    )}
+                    <Icon
+                      size={16}
+                      className={isActive ? 'text-white shrink-0' : 'text-slate-400 shrink-0'}
+                    />
                     <span className="truncate">{item.label}</span>
                   </div>
                   {item.count !== undefined && (
                     <span
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                        isActive
-                          ? 'bg-white/25 text-white'
-                          : 'bg-gray-100 text-gray-600'
+                      className={`text-xs tabular-nums font-mono ${
+                        isActive ? 'text-slate-300 dark:text-orange-100' : 'text-slate-400'
                       }`}
                     >
                       {item.count}
@@ -233,275 +243,228 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </nav>
         </div>
 
-        {/* Quick Creation Actions */}
-        <div>
-          <div className="px-3 mb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
-            <span>Actions rapides</span>
-            <PlusCircle size={12} className="text-gray-400" />
-          </div>
-          <div className="space-y-1">
-            {quickActions.map((action) => (
-              <button
-                key={action.route}
-                onClick={() => handleItemClick(action.route)}
-                className={`w-full text-left px-3 py-2 rounded-xl text-xs font-medium text-gray-600 transition flex items-center justify-between cursor-pointer ${action.color}`}
-              >
-                <span className="truncate">{action.label}</span>
-                <ChevronRight size={13} className="text-gray-300" />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Access & Monetization Control */}
-        <div>
-          <div className="px-3 mb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center justify-between">
-            <span>Accès & Monétisation</span>
-            <span className="text-[9px] bg-orange-100 text-[#FF8A00] font-bold px-1.5 py-0.2 rounded-md">
-              1er gratuit
-            </span>
-          </div>
-          <div className="space-y-1">
-            <button
-              onClick={() => handleItemClick('album_access_manager')}
-              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
-                currentRoute === 'album_access_manager'
-                  ? 'bg-teal-50 text-teal-700 font-bold border border-teal-200'
-                  : 'text-gray-700 hover:text-teal-700 hover:bg-teal-50/60'
-              }`}
-            >
-              <div className="flex items-center gap-2 truncate">
-                <span>🎵</span>
-                <span className="truncate">Accès Albums (VIP/Gratuit)</span>
-              </div>
-              <ChevronRight size={13} className="text-gray-300 shrink-0" />
-            </button>
-            <button
-              onClick={() => handleItemClick('song_access_manager')}
-              className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
-                currentRoute === 'song_access_manager'
-                  ? 'bg-indigo-50 text-indigo-700 font-bold border border-indigo-200'
-                  : 'text-gray-700 hover:text-indigo-700 hover:bg-indigo-50/60'
-              }`}
-            >
-              <div className="flex items-center gap-2 truncate">
-                <span>🎤</span>
-                <span className="truncate">Accès Songs (VIP/Gratuit)</span>
-              </div>
-              <ChevronRight size={13} className="text-gray-300 shrink-0" />
-            </button>
-          </div>
-        </div>
-
-        {/* Ease-of-Use & Developer Settings */}
-        <div className="pt-2 border-t border-gray-100">
-          <div className="px-3 mb-2 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-            Affichage & Options
-          </div>
-
-          {/* Theme Dark / Light Switch */}
-          <div className="bg-gray-50 p-2.5 rounded-2xl border border-gray-100 mb-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {theme === 'dark' ? (
-                  <Moon size={15} className="text-amber-400" />
-                ) : (
-                  <Sun size={15} className="text-orange-500" />
-                )}
-                <div>
-                  <div className="text-xs font-semibold text-gray-800">
-                    {theme === 'dark' ? 'Mode Sombre' : 'Mode Clair'}
-                  </div>
-                  <div className="text-[10px] text-gray-500">
-                    {theme === 'dark' ? 'Thème nuit activé' : 'Thème jour actif'}
-                  </div>
-                </div>
-              </div>
+        {/* Access & Monetization (Admin only) */}
+        {!isArtist && (
+          <div className="pt-4 border-t border-slate-200/70">
+            <div className="px-2.5 mb-1.5 text-[11px] font-medium text-slate-400">
+              Accès &amp; monétisation
+            </div>
+            <div className="space-y-0.5">
               <button
                 type="button"
-                onClick={onToggleTheme}
-                className="px-2.5 py-1 rounded-xl bg-white border border-gray-200 text-[11px] font-semibold text-gray-700 hover:text-black hover:border-gray-300 transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
-                title={theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
+                onClick={() => handleItemClick('album_access_manager')}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-[13px] transition-colors flex items-center justify-between cursor-pointer ${
+                  currentRoute === 'album_access_manager'
+                    ? 'bg-slate-900 text-white font-semibold dark:bg-[#EA580C]'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium'
+                }`}
               >
-                {theme === 'dark' ? (
-                  <>
-                    <Sun size={12} className="text-amber-400" />
-                    <span>Clair</span>
-                  </>
-                ) : (
-                  <>
-                    <Moon size={12} className="text-gray-500" />
-                    <span>Sombre</span>
-                  </>
-                )}
+                <div className="flex items-center gap-2.5 truncate">
+                  <Disc
+                    size={16}
+                    className={
+                      currentRoute === 'album_access_manager'
+                        ? 'text-white shrink-0'
+                        : 'text-slate-400 shrink-0'
+                    }
+                  />
+                  <span className="truncate">Albums VIP / Gratuit</span>
+                </div>
+                <ChevronRight size={13} className="opacity-40 shrink-0" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleItemClick('song_access_manager')}
+                className={`w-full text-left px-2.5 py-2 rounded-lg text-[13px] transition-colors flex items-center justify-between cursor-pointer ${
+                  currentRoute === 'song_access_manager'
+                    ? 'bg-slate-900 text-white font-semibold dark:bg-[#EA580C]'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 truncate">
+                  <Mic2
+                    size={16}
+                    className={
+                      currentRoute === 'song_access_manager'
+                        ? 'text-white shrink-0'
+                        : 'text-slate-400 shrink-0'
+                    }
+                  />
+                  <span className="truncate">Morceaux VIP / Gratuit</span>
+                </div>
+                <ChevronRight size={13} className="opacity-40 shrink-0" />
               </button>
             </div>
           </div>
-
-          {/* Toggle Endpoints switch */}
-          <div className="bg-gray-50 p-2.5 rounded-2xl border border-gray-100 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                {showEndpoints ? (
-                  <Eye size={15} className="text-[#FF8A00]" />
-                ) : (
-                  <EyeOff size={15} className="text-gray-400" />
-                )}
-                <div>
-                  <div className="text-xs font-semibold text-gray-800">
-                    Mode Développeur
-                  </div>
-                  <div className="text-[10px] text-gray-500">
-                    {showEndpoints ? 'Endpoints API visibles' : 'Endpoints masqués'}
-                  </div>
-                </div>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={showEndpoints}
-                  onChange={(e) => onToggleShowEndpoints(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-8 h-4.5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3.5 after:w-3.5 after:transition-all peer-checked:bg-[#FF8A00]" />
-              </label>
-            </div>
-            <p className="text-[10px] text-gray-500 leading-tight">
-              {showEndpoints
-                ? 'Les chemins techniques Swagger (/song, /albums...) sont affichés.'
-                : 'Interface simplifiée : les termes techniques et endpoints sont masqués pour une utilisation facile.'}
-            </p>
-          </div>
-
-          {/* Device Mockup Toggle */}
-          <div className="mt-2.5 flex items-center justify-between p-2 rounded-xl bg-gray-50 border border-gray-100 text-xs">
-            <span className="text-gray-600 font-medium flex items-center gap-1.5 text-[11px]">
-              {isMobileFrame ? (
-                <Smartphone size={14} className="text-orange-500" />
-              ) : (
-                <Monitor size={14} className="text-gray-500" />
-              )}
-              {isMobileFrame ? 'Cadre Mobile Flutter' : 'Plein écran Web'}
-            </span>
-            <button
-              onClick={() => onToggleMobileFrame(!isMobileFrame)}
-              className="text-[11px] font-semibold text-[#FF8A00] hover:underline"
-            >
-              Changer
-            </button>
-          </div>
-        </div>
-
-        {/* Technical Console & Swagger links (Discreet) */}
-        {showEndpoints && (
-          <div className="space-y-1 animate-in fade-in duration-150">
-            <div className="px-3 mb-1 text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-              Développeur & API
-            </div>
-            <button
-              onClick={() => handleItemClick('api_console')}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-mono transition cursor-pointer ${
-                currentRoute === 'api_console'
-                  ? 'bg-orange-100 text-orange-900 font-bold'
-                  : 'text-gray-600 hover:bg-gray-100'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <Terminal size={14} className="text-orange-500" />
-                <span>Console API</span>
-              </div>
-              <ChevronRight size={12} className="text-gray-400" />
-            </button>
-            <button
-              onClick={() => handleItemClick('swagger_view')}
-              className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-mono transition cursor-pointer ${
-                currentRoute === 'swagger_view'
-                  ? 'bg-lime-100 text-lime-900 font-bold'
-                  : 'text-gray-600 hover:bg-gray-100'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <Radio size={14} className="text-lime-600" />
-                <span>Swagger Render</span>
-              </div>
-              <ChevronRight size={12} className="text-gray-400" />
-            </button>
-          </div>
         )}
-      </div>
 
-      {/* Backend Status & Admin Session Ribbon */}
-      <div className="p-3 border-t border-gray-100 bg-gray-50/60 space-y-2">
-        <div
-          onClick={onOpenSwaggerSettings}
-          className="flex items-center justify-between p-2 rounded-xl bg-white border border-gray-200/80 shadow-2xs hover:border-orange-200 cursor-pointer transition text-xs"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            <span
-              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                backendConfig.isConnected
-                  ? 'bg-emerald-500 ring-2 ring-emerald-200 animate-pulse'
-                  : 'bg-amber-500'
-              }`}
-            />
-            <div className="min-w-0">
-              <div className="font-semibold text-gray-800 text-[11px] truncate">
-                {backendConfig.isConnected ? 'Serveur Render connecté' : 'Mode local autonome'}
-              </div>
-              <div className="text-[10px] text-gray-400 truncate">
-                {showEndpoints ? (backendConfig.swaggerUrl || 'Render (Cloud)') : 'Prêt à l\'emploi'}
-              </div>
-            </div>
+        {/* Quick Creation */}
+        <div className="pt-4 border-t border-slate-200/70">
+          <div className="px-2.5 mb-1.5 text-[11px] font-medium text-slate-400">
+            Publication rapide
           </div>
-          <ChevronRight size={14} className="text-gray-400 shrink-0" />
+          <div className="space-y-0.5">
+            {quickActions.map((action) => {
+              const isActive = currentRoute === action.route;
+              return (
+                <button
+                  type="button"
+                  key={action.route}
+                  onClick={() => handleItemClick(action.route)}
+                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[13px] transition-colors flex items-center justify-between cursor-pointer ${
+                    isActive
+                      ? 'bg-slate-100 text-slate-900 font-semibold'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 font-medium'
+                  }`}
+                >
+                  <span className="truncate">{action.label}</span>
+                  <ChevronRight size={13} className="text-slate-300 shrink-0" />
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {onLogout && (
-          <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-white border border-gray-200/80 shadow-2xs text-xs">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="w-7 h-7 rounded-lg bg-[#1B499B] text-white flex items-center justify-center shrink-0">
-                <ShieldCheck size={14} />
-              </span>
-              <div className="min-w-0">
-                <div className="font-bold text-gray-800 text-[11px] truncate">
-                  {adminLogin || 'Administrateur'}
-                </div>
-                <div className="text-[10px] text-gray-400 truncate">Session active</div>
-              </div>
+        {/* Workspace Preferences */}
+        <div className="pt-4 border-t border-slate-200/70 space-y-1">
+          <div className="px-2.5 mb-1 text-[11px] font-medium text-slate-400">
+            Préférences
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onToggleMobileFrame(!isMobileFrame)}
+            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 transition cursor-pointer"
+          >
+            <span className="flex items-center gap-2.5">
+              {isMobileFrame ? (
+                <Smartphone size={15} className="text-[#EA580C]" />
+              ) : (
+                <Monitor size={15} className="text-slate-400" />
+              )}
+              <span>{isMobileFrame ? 'Aperçu mobile actif' : 'Vue bureau'}</span>
+            </span>
+            <span className="text-[11px] text-slate-400">Basculer</span>
+          </button>
+
+          {!isArtist && (
+            <>
+              <button
+                type="button"
+                onClick={() => onToggleShowEndpoints(!showEndpoints)}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  {showEndpoints ? (
+                    <Eye size={15} className="text-[#EA580C]" />
+                  ) : (
+                    <EyeOff size={15} className="text-slate-400" />
+                  )}
+                  <span>Détails techniques</span>
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {showEndpoints ? 'Affichés' : 'Masqués'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenSwaggerSettings}
+                className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[13px] font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/80 transition cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <SlidersHorizontal size={15} className="text-slate-400" />
+                  <span>Serveur catalogue</span>
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {backendConfig.isConnected ? 'Connecté' : 'Local'}
+                </span>
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Technical Console & Docs (Developer mode + Admin only) */}
+        {!isArtist && showEndpoints && (
+          <div className="pt-4 border-t border-slate-200/70 space-y-0.5">
+            <div className="px-2.5 mb-1 text-[11px] font-medium text-slate-400">
+              Outils API
             </div>
             <button
               type="button"
-              onClick={() => {
-                onCloseMobileDrawer();
-                onLogout();
-              }}
-              className="px-2.5 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer shrink-0"
-              title="Se déconnecter du portail"
+              onClick={() => handleItemClick('api_console')}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono transition cursor-pointer ${
+                currentRoute === 'api_console'
+                  ? 'bg-slate-900 text-white font-semibold'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
             >
-              <LogOut size={12} />
-              <span>Quitter</span>
+              <span className="flex items-center gap-2">
+                <Terminal size={14} />
+                <span>Console REST</span>
+              </span>
+              <ChevronRight size={12} className="opacity-40" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleItemClick('swagger_view')}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-mono transition cursor-pointer ${
+                currentRoute === 'swagger_view'
+                  ? 'bg-slate-900 text-white font-semibold'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Radio size={14} />
+                <span>OpenAPI</span>
+              </span>
+              <ChevronRight size={12} className="opacity-40" />
             </button>
           </div>
         )}
       </div>
+
+      {/* Session Footer */}
+      {onLogout && (
+        <div className="p-3 border-t border-slate-200/80 flex items-center justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <div className="font-semibold text-slate-900 truncate">
+              {adminLogin || (isArtist ? 'Artiste' : 'Administrateur')}
+            </div>
+            <div className="text-[11px] text-slate-400 truncate">
+              {isArtist ? 'Compte artiste' : 'Responsable catalogue'}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onCloseMobileDrawer();
+              onLogout();
+            }}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:border-red-200 hover:bg-red-50 text-slate-600 hover:text-red-600 font-medium text-xs flex items-center gap-1.5 transition cursor-pointer shrink-0"
+            title="Se déconnecter"
+          >
+            <LogOut size={13} />
+            <span>Quitter</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 
   return (
     <>
-      {/* Desktop Fixed Left Sidebar */}
-      <aside className="hidden lg:flex w-64 xl:w-72 shrink-0 h-screen sticky top-0 z-30 flex-col shadow-sm">
+      <aside className="hidden lg:flex w-60 xl:w-64 shrink-0 h-screen sticky top-0 z-30 flex-col">
         {content}
       </aside>
 
-      {/* Mobile Drawer Overlay */}
       {isMobileDrawerOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
           <div
             className="fixed inset-0 bg-black/40 backdrop-blur-xs transition-opacity"
             onClick={onCloseMobileDrawer}
           />
-          <div className="relative w-72 max-w-[80vw] h-full z-10 animate-in slide-in-from-left duration-200 shadow-2xl">
+          <div className="relative w-64 max-w-[80vw] h-full z-10 animate-in slide-in-from-left duration-200 shadow-xl">
             {content}
           </div>
         </div>

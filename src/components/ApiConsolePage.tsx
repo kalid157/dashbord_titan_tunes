@@ -390,7 +390,7 @@ export const ApiConsolePage: React.FC<ApiConsolePageProps> = ({
       path: '/notification/broadcast',
       description: 'Diffuser une notification aux abonnés',
       defaultBody: {
-        title: '🔥 Nouveauté disponible !',
+        title: 'Nouveauté disponible !',
         body: 'Venez écouter la playlist Titan Hits 2026.',
         targetAudience: 'Tous les abonnés',
       },

@@ -1,8 +1,17 @@
 export const DEFINITIVE_BACKEND_URL = 'https://titan-tune-backend-kd.onrender.com';
 
+export type PortalRole = 'ADMIN' | 'ARTIST';
+
 export interface AdminUser {
   login: string;
-  role: string;
+  role: PortalRole;
+  artistTrackingId?: string;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  alias?: string;
+  description?: string;
+  connectionCode?: string;
 }
 
 let memoryToken: string | null = null;
@@ -29,6 +38,7 @@ const BACKEND_PREFIXES = [
   '/categories',
   '/category',
   '/stats',
+  '/suivre',
   '/favoris',
   '/home',
   '/v3/api-docs',
@@ -176,6 +186,95 @@ async function verifyStaticCredentials(login: string, password: string): Promise
   );
 }
 
+interface SwaggerArtistRecord {
+  trackingId?: string;
+  id?: string;
+  firstName?: string;
+  lastName?: string;
+  alias?: string;
+  email?: string;
+  description?: string;
+  connectionCode?: string;
+  activation_code?: string;
+}
+
+async function authenticateArtistStatic(
+  loginInput: string,
+  password: string
+): Promise<AdminUser | null> {
+  const targetBase = getConfiguredBackendBase();
+  let artistsList: SwaggerArtistRecord[] = [];
+  try {
+    const artRes = await fetch(`${targetBase}/user/allArtist`, {
+      headers: { accept: 'application/json' },
+    });
+    if (artRes.ok) {
+      const parsed = await artRes.json();
+      artistsList = Array.isArray(parsed) ? parsed : parsed.artists || [];
+    }
+  } catch {
+    artistsList = [];
+  }
+
+  let resolvedEmail = loginInput.trim();
+  if (!resolvedEmail.includes('@')) {
+    const lowered = resolvedEmail.toLowerCase();
+    const matchedByAlias = artistsList.find(
+      (a) =>
+        (a.alias && a.alias.toLowerCase() === lowered) ||
+        (a.connectionCode && a.connectionCode.toLowerCase() === lowered)
+    );
+    if (matchedByAlias?.email) {
+      resolvedEmail = matchedByAlias.email.trim();
+    }
+  }
+
+  const loginRes = await fetch(`${targetBase}/user/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ email: resolvedEmail, password }),
+  });
+
+  if (!loginRes.ok) {
+    return null;
+  }
+
+  const loginData = await loginRes.json().catch(() => null);
+  if (!loginData || !loginData.token) {
+    return null;
+  }
+
+  const userTrackingId = String(loginData.trackingId || '').trim();
+  const userEmail = String(loginData.email || resolvedEmail).trim().toLowerCase();
+
+  const matchedArtist = artistsList.find(
+    (a) =>
+      (userTrackingId && (a.trackingId === userTrackingId || a.id === userTrackingId)) ||
+      (userEmail && a.email && a.email.trim().toLowerCase() === userEmail)
+  );
+
+  if (!matchedArtist) {
+    throw new Error('Ce compte est un compte auditeur, pas un compte artiste enregistré.');
+  }
+
+  const alias =
+    matchedArtist.alias ||
+    `${loginData.firstName || matchedArtist.firstName || ''} ${loginData.lastName || matchedArtist.lastName || ''}`.trim() ||
+    userEmail;
+
+  return {
+    login: alias,
+    role: 'ARTIST',
+    artistTrackingId: matchedArtist.trackingId || matchedArtist.id || userTrackingId,
+    email: matchedArtist.email || loginData.email || resolvedEmail,
+    firstName: matchedArtist.firstName || loginData.firstName || '',
+    lastName: matchedArtist.lastName || loginData.lastName || '',
+    alias,
+    description: matchedArtist.description || '',
+    connectionCode: matchedArtist.connectionCode || matchedArtist.activation_code || 'ART-KEY',
+  };
+}
+
 export async function authFetch(
   input: RequestInfo | URL,
   init?: RequestInit
@@ -266,20 +365,28 @@ export async function loginAdmin(login: string, password: string): Promise<Admin
 
   // Static CDN fallback (e.g. Netlify without Express server.ts)
   staticHostMode = true;
-  const ok = await verifyStaticCredentials(trimmedLogin, password);
-  if (!ok) {
-    throw new Error('Identifiant ou mot de passe incorrect.');
-  }
+  const isStaticAdmin = await verifyStaticCredentials(trimmedLogin, password);
 
-  const staticUser: AdminUser = { login: trimmedLogin, role: 'ADMIN' };
   const randomBytes = new Uint8Array(16);
   crypto.getRandomValues(randomBytes);
   const staticSessionToken = Array.from(randomBytes)
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 
-  setAuthSession(staticSessionToken, staticUser);
-  return staticUser;
+  if (isStaticAdmin) {
+    const staticUser: AdminUser = { login: trimmedLogin, role: 'ADMIN' };
+    setAuthSession(staticSessionToken, staticUser);
+    return staticUser;
+  }
+
+  // Try Artist authentication against Swagger /user/login & /user/allArtist
+  const artistUser = await authenticateArtistStatic(trimmedLogin, password);
+  if (!artistUser) {
+    throw new Error('Identifiant ou mot de passe incorrect.');
+  }
+
+  setAuthSession(staticSessionToken, artistUser);
+  return artistUser;
 }
 
 export async function logoutAdmin(): Promise<void> {

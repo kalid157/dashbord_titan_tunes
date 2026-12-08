@@ -27,12 +27,15 @@ export interface Song {
   isOverridden?: boolean;
 }
 
+export type PortalRole = 'ADMIN' | 'ARTIST';
+
 export interface Playlist {
   trackingIdPlaylist: string;
   titre: string;
   imageAlbum: string;
   clientTrackingId: string;
   visibilite: boolean; // true = public, false = private
+  songIds?: string[];
   songs: Song[];
   createdAt?: string;
 }
@@ -104,7 +107,36 @@ export interface DashboardStats {
   categoriesCount?: number;
   notificationsCount: number;
   totalPlays: number;
+  totalEcouteAll?: number;
+  pendingApprovalsCount?: number;
   mostLikedSong?: MostLikedSong;
+}
+
+export type SubmissionStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+export type SubmissionType = 'ALBUM' | 'SONG';
+
+export interface PendingSubmission {
+  id: string;
+  type: SubmissionType;
+  status: SubmissionStatus;
+  artistTrackingId: string;
+  artistName: string;
+  artistEmail?: string;
+  titreAlbum?: string;
+  imageAlbum?: string;
+  genre?: string;
+  annee?: number;
+  titre?: string;
+  audio?: string;
+  albumTrackingId?: string;
+  albumTitle?: string;
+  categorieTrackingId?: string;
+  nomCategorie?: string;
+  createdAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  rejectionReason?: string;
+  publishedTrackingId?: string;
 }
 
 export interface HomeConfig {
@@ -130,6 +162,7 @@ export interface BackendConfig {
 export type AdminRoute =
   | 'dashboard'
   | 'news'
+  | 'approvals'
   | 'add_song'
   | 'add_album'
   | 'add_playlist'

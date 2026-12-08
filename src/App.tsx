@@ -3,31 +3,37 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
-  Smartphone,
-  Monitor,
-  Music,
-  Bell,
   RefreshCw,
-  Terminal,
   Radio,
-  Sliders,
   CheckCircle2,
   AlertCircle,
-  ShieldCheck,
   Menu,
-  Eye,
-  EyeOff,
   Sun,
   Moon,
   LogOut,
+  Plus,
 } from 'lucide-react';
 import { api } from './services/api';
+import { approvalService } from './services/approvalService';
 import { AdminUser, setUnauthorizedHandler, logoutAdmin } from './services/authSession';
-import { Song, Playlist, Album, Artist, Category, AppNotification, DashboardStats, AdminRoute, BackendConfig } from './types';
+import {
+  Song,
+  Playlist,
+  Album,
+  Artist,
+  Category,
+  AppNotification,
+  DashboardStats,
+  AdminRoute,
+  BackendConfig,
+  PendingSubmission,
+} from './types';
 import { Sidebar } from './components/Sidebar';
 import { AdminDashboard } from './components/AdminDashboard';
+import { ArtistDashboard } from './components/ArtistDashboard';
+import { ApprovalsManagerPage } from './components/ApprovalsManagerPage';
 import { AddSongPage } from './components/AddSongPage';
 import { AddAlbumPage } from './components/AddAlbumPage';
 import { AddPlaylistPage } from './components/AddPlaylistPage';
@@ -46,6 +52,16 @@ import { AlbumManager } from './pages/AlbumManager';
 import { SongManager } from './pages/SongManager';
 import { NewsPage } from './components/NewsPage';
 import { LoginPortalPage } from './components/LoginPortalPage';
+
+const ARTIST_ALLOWED_ROUTES: AdminRoute[] = [
+  'dashboard',
+  'manage_artists',
+  'manage_albums',
+  'manage_songs',
+  'manage_categories',
+  'add_album',
+  'add_song',
+];
 
 export default function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -87,6 +103,10 @@ export default function App() {
   const [selectedAlbumForSong, setSelectedAlbumForSong] = useState<string | undefined>(undefined);
   const [selectedCategoryForSong, setSelectedCategoryForSong] = useState<string | undefined>(undefined);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [pendingSubmissions, setPendingSubmissions] = useState<PendingSubmission[]>([]);
+  const [artistFollowersCount, setArtistFollowersCount] = useState<number>(0);
+  const [totalEcouteAll, setTotalEcouteAll] = useState<number>(0);
+  const [artistSpecificSongs, setArtistSpecificSongs] = useState<Song[]>([]);
   const [stats, setStats] = useState<DashboardStats>({
     songsCount: 0,
     playlistsCount: 0,
@@ -95,7 +115,12 @@ export default function App() {
     categoriesCount: 0,
     notificationsCount: 0,
     totalPlays: 0,
+    totalEcouteAll: 0,
+    pendingApprovalsCount: 0,
   });
+
+  const isArtist = adminUser?.role === 'ARTIST';
+  const artistTrackingId = adminUser?.artistTrackingId || '';
 
   // Swagger Backend state (Directly active by default for Render)
   const [backendConfig, setBackendConfig] = useState<BackendConfig>({
@@ -152,6 +177,9 @@ export default function App() {
   };
 
   const loadAllData = useCallback(async () => {
+    const currentIsArtist = adminUser?.role === 'ARTIST';
+    const currentArtistId = adminUser?.artistTrackingId || '';
+
     try {
       const results = await Promise.allSettled([
         api.getAllSongs(),
@@ -162,6 +190,11 @@ export default function App() {
         api.getAllNotifications(),
         api.getStats(),
         api.getBackendStatus(),
+        api.getTotalEcouteAll(),
+        approvalService.listSubmissions(currentIsArtist ? currentArtistId : undefined),
+        currentIsArtist && currentArtistId
+          ? api.getArtistFollowersCount(currentArtistId)
+          : Promise.resolve(0),
       ]);
 
       const songsData = results[0].status === 'fulfilled' ? results[0].value : [];
@@ -172,6 +205,9 @@ export default function App() {
       const notifsData = results[5].status === 'fulfilled' ? results[5].value : [];
       const statsData = results[6].status === 'fulfilled' ? results[6].value : null;
       const bStatus = results[7].status === 'fulfilled' ? results[7].value : null;
+      const globalListens = results[8].status === 'fulfilled' ? results[8].value : 0;
+      const submissionsData = results[9].status === 'fulfilled' ? results[9].value : [];
+      const followersVal = results[10].status === 'fulfilled' ? results[10].value : 0;
 
       // Enrich albums with their songs based on albumTrackingId
       const enrichedAlbums = albumsData.map((album) => {
@@ -222,19 +258,40 @@ export default function App() {
         // ignore listen stats fallback error
       }
 
+      if (currentIsArtist && currentArtistId) {
+        try {
+          const mySongsList = await api.getSongsByArtist(
+            currentArtistId,
+            enrichedSongs,
+            enrichedAlbums
+          );
+          setArtistSpecificSongs(mySongsList);
+        } catch {
+          setArtistSpecificSongs([]);
+        }
+      } else {
+        setArtistSpecificSongs([]);
+      }
+
       if (results[0].status === 'fulfilled') setSongs(enrichedSongs);
       if (results[1].status === 'fulfilled') setPlaylists(playlistsData);
       if (results[2].status === 'fulfilled') setAlbums(enrichedAlbums);
       if (results[3].status === 'fulfilled') setArtists(artistsData);
       if (results[4].status === 'fulfilled') setCategories(categoriesData);
       if (results[5].status === 'fulfilled') setNotifications(notifsData);
+      setPendingSubmissions(submissionsData);
+      setTotalEcouteAll(globalListens || computedTotalPlays);
+      if (currentIsArtist) {
+        setArtistFollowersCount(followersVal);
+      }
 
       if (bStatus) {
         setBackendConfig(bStatus);
       } else {
-        // Fallback status probe
         api.getBackendStatus().then(setBackendConfig).catch(() => {});
       }
+
+      const pendingApprovalsCount = submissionsData.filter((s) => s.status === 'PENDING').length;
 
       setStats({
         ...(statsData || {}),
@@ -245,6 +302,8 @@ export default function App() {
         categoriesCount: categoriesData.length,
         notificationsCount: notifsData.length,
         totalPlays: computedTotalPlays,
+        totalEcouteAll: globalListens || computedTotalPlays,
+        pendingApprovalsCount,
         mostLikedSong: computedMostLiked,
       });
     } catch (err) {
@@ -252,7 +311,7 @@ export default function App() {
     } finally {
       setIsLoading(false);
     }
-  }, []);
+  }, [adminUser]);
 
   const resetWorkspaceState = useCallback(() => {
     setSongs([]);
@@ -261,6 +320,10 @@ export default function App() {
     setArtists([]);
     setCategories([]);
     setNotifications([]);
+    setPendingSubmissions([]);
+    setArtistFollowersCount(0);
+    setTotalEcouteAll(0);
+    setArtistSpecificSongs([]);
     setStats({
       songsCount: 0,
       playlistsCount: 0,
@@ -269,6 +332,8 @@ export default function App() {
       categoriesCount: 0,
       notificationsCount: 0,
       totalPlays: 0,
+      totalEcouteAll: 0,
+      pendingApprovalsCount: 0,
     });
     setCurrentPlayingSong(null);
     lastRegisteredSongRef.current = null;
@@ -302,8 +367,13 @@ export default function App() {
     loadAllData();
   }, [isAuthenticated, loadAllData]);
 
-  // Navigation handlers (mimicking GoRouter context.push/pop)
+  // Navigation handlers with role guard
   const navigateTo = (route: AdminRoute) => {
+    if (isArtist && !ARTIST_ALLOWED_ROUTES.includes(route)) {
+      showToast("Accès réservé à l'administrateur.", 'error');
+      setCurrentRoute('dashboard');
+      return;
+    }
     setRouteHistory((prev) => [...prev, route]);
     setCurrentRoute(route);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -313,7 +383,9 @@ export default function App() {
     if (routeHistory.length > 1) {
       const newHistory = [...routeHistory];
       newHistory.pop();
-      const prevRoute = newHistory[newHistory.length - 1] || 'dashboard';
+      const candidate = newHistory[newHistory.length - 1] || 'dashboard';
+      const prevRoute =
+        isArtist && !ARTIST_ALLOWED_ROUTES.includes(candidate) ? 'dashboard' : candidate;
       setRouteHistory(newHistory);
       setCurrentRoute(prevRoute);
     } else {
@@ -324,25 +396,25 @@ export default function App() {
   // Content mutation listeners
   const handleSongAdded = (song: Song) => {
     setSongs((prev) => [song, ...prev]);
-    showToast(`Chanson "${song.titre}" ajoutée ✅`);
+    showToast(`Chanson "${song.titre}" ajoutée`);
     loadAllData();
   };
 
   const handleAlbumAdded = (album: Album) => {
     setAlbums((prev) => [album, ...prev]);
-    showToast(`Album "${album.titreAlbum}" créé ✅`);
+    showToast(`Album "${album.titreAlbum}" créé`);
     loadAllData();
   };
 
   const handlePlaylistAdded = (playlist: Playlist) => {
     setPlaylists((prev) => [playlist, ...prev]);
-    showToast(`Playlist "${playlist.titre}" créée ✅`);
+    showToast(`Playlist "${playlist.titre}" créée`);
     loadAllData();
   };
 
   const handleNotificationSent = (notif: AppNotification) => {
     setNotifications((prev) => [notif, ...prev]);
-    showToast(`Notification diffusée aux abonnés 🚀`);
+    showToast('Notification diffusée aux abonnés');
     loadAllData();
   };
 
@@ -369,26 +441,106 @@ export default function App() {
 
   const handleArtistCreated = (artist: Artist) => {
     setArtists((prev) => [artist, ...prev]);
-    showToast(`Artiste "${artist.alias}" créé ! Code: ${artist.connectionCode} 🔑`);
+    showToast(`Artiste "${artist.alias}" créé ! Code: ${artist.connectionCode}`);
     loadAllData();
   };
 
   const handleAlbumDeleted = (trackingId: string) => {
     setAlbums((prev) => prev.filter((a) => a.trackingId !== trackingId && a.trackingIdAlbum !== trackingId));
-    showToast('Album supprimé avec succès ✅');
+    showToast('Album supprimé avec succès');
     loadAllData();
   };
 
+  const artistProfile = useMemo(
+    () => artists.find((a) => artistTrackingId && a.trackingId === artistTrackingId),
+    [artists, artistTrackingId]
+  );
+
+  const artistAlbums = useMemo(() => {
+    if (!isArtist) return albums;
+    const aliasLower = (artistProfile?.alias || adminUser?.alias || '').toLowerCase();
+    return albums.filter(
+      (a) =>
+        (artistTrackingId && a.artisteTrackingId === artistTrackingId) ||
+        (aliasLower && a.nomArtiste?.toLowerCase() === aliasLower)
+    );
+  }, [isArtist, albums, artistTrackingId, artistProfile, adminUser]);
+
+  const artistSongs = useMemo(() => {
+    if (!isArtist) return songs;
+    if (artistSpecificSongs.length > 0) return artistSpecificSongs;
+    const albIds = new Set(artistAlbums.map((a) => a.trackingId || a.trackingIdAlbum));
+    const aliasLower = (artistProfile?.alias || adminUser?.alias || '').toLowerCase();
+    return songs.filter(
+      (s) =>
+        (s.albumTrackingId && albIds.has(s.albumTrackingId)) ||
+        (aliasLower && s.artiste?.toLowerCase() === aliasLower)
+    );
+  }, [isArtist, songs, artistSpecificSongs, artistAlbums, artistProfile, adminUser]);
+
+  const lockedArtist = useMemo(() => {
+    if (!isArtist) return undefined;
+    const name =
+      artistProfile?.alias ||
+      adminUser?.alias ||
+      `${adminUser?.firstName || ''} ${adminUser?.lastName || ''}`.trim() ||
+      adminUser?.login ||
+      'Artiste';
+    return {
+      trackingId: artistTrackingId,
+      name,
+      email: artistProfile?.email || adminUser?.email,
+    };
+  }, [isArtist, artistProfile, adminUser, artistTrackingId]);
+
+  const pendingApprovalsCount = useMemo(
+    () => pendingSubmissions.filter((s) => s.status === 'PENDING').length,
+    [pendingSubmissions]
+  );
+
+  const totalRegisteredArtists = useMemo(
+    () => artists.filter((a) => a.role !== 'CLIENT').length,
+    [artists]
+  );
+
+  const handleSubmissionCreated = (sub: PendingSubmission) => {
+    setPendingSubmissions((prev) => [sub, ...prev]);
+    showToast("Demande envoyée pour approbation par l'administrateur", 'info');
+  };
+
+  const sidebarStats: DashboardStats = isArtist
+    ? {
+        ...stats,
+        songsCount: artistSongs.length,
+        albumsCount: artistAlbums.length,
+        artistsCount: totalRegisteredArtists,
+        categoriesCount: categories.length,
+      }
+    : stats;
+
   // Render current view
   const renderCurrentPage = () => {
-    switch (currentRoute) {
+    const effectiveRoute: AdminRoute =
+      isArtist && !ARTIST_ALLOWED_ROUTES.includes(currentRoute) ? 'dashboard' : currentRoute;
+
+    switch (effectiveRoute) {
+      case 'approvals':
+        return (
+          <ApprovalsManagerPage
+            onBack={navigateBack}
+            submissions={pendingSubmissions}
+            adminLogin={adminUser?.login || 'super'}
+            onRefresh={loadAllData}
+            onPlaySong={handlePlaySong}
+          />
+        );
       case 'register_artist':
         return (
           <RegisterArtistPage
             onBack={navigateBack}
             onArtistCreated={handleArtistCreated}
-            onNavigateToCreateAlbum={(artistTrackingId) => {
-              setSelectedArtistForAlbum(artistTrackingId);
+            onNavigateToCreateAlbum={(tid) => {
+              setSelectedArtistForAlbum(tid);
               navigateTo('add_album');
             }}
             onNavigateToArtistsList={() => navigateTo('manage_artists')}
@@ -402,10 +554,14 @@ export default function App() {
             artists={artists}
             onRefreshArtists={loadAllData}
             onNavigateToRegisterArtist={() => navigateTo('register_artist')}
-            onNavigateToCreateAlbumWithArtist={(artistTrackingId) => {
-              setSelectedArtistForAlbum(artistTrackingId);
+            onNavigateToCreateAlbumWithArtist={(tid) => {
+              setSelectedArtistForAlbum(tid);
               navigateTo('add_album');
             }}
+            showEndpoints={!isArtist && showEndpoints}
+            isArtistView={isArtist}
+            currentArtistTrackingId={artistTrackingId}
+            followersCount={artistFollowersCount}
           />
         );
       case 'add_song':
@@ -414,18 +570,21 @@ export default function App() {
             onBack={navigateBack}
             onSongAdded={handleSongAdded}
             onPlaySong={handlePlaySong}
-            albums={albums}
+            albums={isArtist ? artistAlbums : albums}
             categories={categories}
             initialAlbumTrackingId={selectedAlbumForSong}
             initialCategorieTrackingId={selectedCategoryForSong}
             onNavigateToAddAlbum={() => {
-              setSelectedArtistForAlbum(undefined);
+              setSelectedArtistForAlbum(isArtist ? artistTrackingId : undefined);
               navigateTo('add_album');
             }}
             onNavigateToCategories={() => navigateTo('manage_categories')}
             onRefreshCategories={loadAllData}
             backendConfig={backendConfig}
-            showEndpoints={showEndpoints}
+            showEndpoints={!isArtist && showEndpoints}
+            isArtistMode={isArtist}
+            lockedArtist={lockedArtist}
+            onSubmissionCreated={handleSubmissionCreated}
           />
         );
       case 'manage_categories':
@@ -440,7 +599,8 @@ export default function App() {
               navigateTo('add_song');
             }}
             backendConfig={backendConfig}
-            showEndpoints={showEndpoints}
+            showEndpoints={!isArtist && showEndpoints}
+            isArtistMode={isArtist}
           />
         );
       case 'add_album':
@@ -449,11 +609,14 @@ export default function App() {
             onBack={navigateBack}
             onAlbumAdded={handleAlbumAdded}
             artists={artists}
-            initialArtisteTrackingId={selectedArtistForAlbum}
-            onNavigateToRegisterArtist={() => navigateTo('register_artist')}
+            initialArtisteTrackingId={isArtist ? artistTrackingId : selectedArtistForAlbum}
+            onNavigateToRegisterArtist={isArtist ? undefined : () => navigateTo('register_artist')}
             backendConfig={backendConfig}
             onOpenConnectModal={() => setIsSwaggerModalOpen(true)}
-            showEndpoints={showEndpoints}
+            showEndpoints={!isArtist && showEndpoints}
+            isArtistMode={isArtist}
+            lockedArtist={lockedArtist}
+            onSubmissionCreated={handleSubmissionCreated}
           />
         );
       case 'add_playlist':
@@ -481,14 +644,16 @@ export default function App() {
               setSelectedCategoryForSong(undefined);
               navigateTo('add_song');
             }}
-            onNavigateToAccessManager={() => navigateTo('song_access_manager')}
-            songs={songs}
-            albums={albums}
+            onNavigateToAccessManager={isArtist ? undefined : () => navigateTo('song_access_manager')}
+            songs={isArtist ? artistSongs : songs}
+            albums={isArtist ? artistAlbums : albums}
             categories={categories}
             onPlaySong={handlePlaySong}
             onSongDeleted={handleSongDeleted}
             onSongUpdated={handleSongUpdated}
-            showEndpoints={showEndpoints}
+            showEndpoints={!isArtist && showEndpoints}
+            isArtistMode={isArtist}
+            pendingSubmissions={isArtist ? pendingSubmissions : undefined}
           />
         );
       case 'manage_playlists':
@@ -508,12 +673,12 @@ export default function App() {
           <AlbumsManagerPage
             onBack={navigateBack}
             onNavigateAddAlbum={() => {
-              setSelectedArtistForAlbum(undefined);
+              setSelectedArtistForAlbum(isArtist ? artistTrackingId : undefined);
               navigateTo('add_album');
             }}
-            onNavigateToAccessManager={() => navigateTo('album_access_manager')}
-            albums={albums}
-            songs={songs}
+            onNavigateToAccessManager={isArtist ? undefined : () => navigateTo('album_access_manager')}
+            albums={isArtist ? artistAlbums : albums}
+            songs={isArtist ? artistSongs : songs}
             artists={artists}
             onPlaySong={handlePlaySong}
             onAlbumDeleted={handleAlbumDeleted}
@@ -525,14 +690,16 @@ export default function App() {
                     : a
                 )
               );
-              showToast(`Album "${updated.titreAlbum}" mis à jour ✅`);
+              showToast(`Album "${updated.titreAlbum}" mis à jour`);
               loadAllData();
             }}
             onNavigateAddSongToAlbum={(albId) => {
               setSelectedAlbumForSong(albId);
               navigateTo('add_song');
             }}
-            showEndpoints={showEndpoints}
+            showEndpoints={!isArtist && showEndpoints}
+            isArtistMode={isArtist}
+            pendingSubmissions={isArtist ? pendingSubmissions : undefined}
           />
         );
       case 'album_access_manager':
@@ -580,6 +747,25 @@ export default function App() {
         );
       case 'dashboard':
       default:
+        if (isArtist && adminUser) {
+          return (
+            <ArtistDashboard
+              artistUser={adminUser}
+              artistProfile={artistProfile}
+              totalArtistsCount={totalRegisteredArtists}
+              followersCount={artistFollowersCount}
+              totalEcouteAll={totalEcouteAll}
+              myAlbums={artistAlbums}
+              mySongs={artistSongs}
+              categoriesCount={categories.length}
+              submissions={pendingSubmissions}
+              onNavigate={navigateTo}
+              onPlaySong={handlePlaySong}
+              onRefreshStats={loadAllData}
+              showEndpoints={false}
+            />
+          );
+        }
         return (
           <AdminDashboard
             onNavigate={navigateTo}
@@ -591,6 +777,7 @@ export default function App() {
             artists={artists}
             onPlaySong={handlePlaySong}
             showEndpoints={showEndpoints}
+            pendingApprovalsCount={pendingApprovalsCount}
           />
         );
     }
@@ -604,21 +791,23 @@ export default function App() {
         onLoginSuccess={(user) => {
           setAdminUser(user);
           setIsAuthenticated(true);
+          setCurrentRoute('dashboard');
+          setRouteHistory(['dashboard']);
         }}
       />
     );
   }
 
   return (
-    <div className="min-h-screen bg-[#F8F9FA] text-gray-900 flex font-sans selection:bg-[#FF8A00]/20 selection:text-black">
+    <div className="min-h-screen bg-[#f6f7f9] text-slate-900 flex font-sans selection:bg-[#FF8A00]/20 selection:text-slate-900">
       {/* Left Sidebar Layout */}
       <Sidebar
         currentRoute={currentRoute}
         onNavigate={navigateTo}
-        stats={stats}
+        stats={sidebarStats}
         backendConfig={backendConfig}
         onOpenSwaggerSettings={() => setIsSwaggerModalOpen(true)}
-        showEndpoints={showEndpoints}
+        showEndpoints={!isArtist && showEndpoints}
         onToggleShowEndpoints={setShowEndpoints}
         isMobileFrame={isMobileFrame}
         onToggleMobileFrame={setIsMobileFrame}
@@ -626,166 +815,103 @@ export default function App() {
         onCloseMobileDrawer={() => setIsMobileDrawerOpen(false)}
         theme={theme}
         onToggleTheme={toggleTheme}
-        adminLogin={adminUser?.login}
+        adminLogin={adminUser?.alias || adminUser?.login}
+        userRole={adminUser?.role || 'ADMIN'}
+        pendingApprovalsCount={pendingApprovalsCount}
         onLogout={handleLogout}
       />
 
       {/* Main Content Workspace Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-screen">
-        {/* Top Header */}
-        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-gray-200/80 shadow-2xs px-4 py-3">
-          <div className="max-w-6xl mx-auto flex items-center justify-between gap-3 w-full">
-            {/* Mobile Drawer Trigger & Title */}
-            <div className="flex items-center gap-3">
+        {/* Clean Top Header */}
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 md:px-6 h-14 flex items-center">
+          <div className="flex items-center justify-between gap-4 w-full">
+            {/* Mobile Drawer Trigger & Clean Breadcrumb */}
+            <div className="flex items-center gap-3 min-w-0">
               <button
                 onClick={() => setIsMobileDrawerOpen(true)}
-                className="lg:hidden p-2 rounded-xl text-gray-600 hover:text-black hover:bg-gray-100 transition cursor-pointer"
-                title="Ouvrir le menu latéral"
+                className="lg:hidden p-1.5 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+                title="Ouvrir le menu"
+                aria-label="Ouvrir le menu"
               >
-                <Menu size={20} />
+                <Menu size={19} />
               </button>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h1 className="font-extrabold text-sm md:text-base text-gray-900 tracking-tight">
-                    {currentRoute === 'dashboard' ? 'Tableau de bord' :
-                     currentRoute === 'manage_songs' ? 'Catalogue des Morceaux' :
-                     currentRoute === 'manage_albums' ? 'Discographies & Albums' :
-                     currentRoute === 'manage_artists' ? 'Artistes' :
-                     currentRoute === 'manage_categories' ? 'Catégories & Genres' :
-                     currentRoute === 'manage_playlists' ? 'Gestion des Playlists' :
-                     currentRoute === 'notification' ? 'Diffusions & Notifications' :
-                     currentRoute === 'news' ? 'News' :
-                     currentRoute === 'add_song' ? 'Ajouter un morceau' :
-                     currentRoute === 'add_album' ? 'Créer un album' :
-                     currentRoute === 'register_artist' ? 'Enregistrer un artiste' :
-                     currentRoute === 'api_console' ? 'Console API' : 'Swagger OpenAPI'}
-                  </h1>
-
-                  {!showEndpoints && (
-                    <span className="hidden sm:inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-full border border-emerald-200">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      Interface Facile
-                    </span>
-                  )}
-                </div>
+              <div className="flex items-center gap-2 min-w-0 text-sm">
+                <span className="hidden sm:inline text-slate-400 font-medium whitespace-nowrap">
+                  Titan Tunes
+                </span>
+                <span className="hidden sm:inline text-slate-300" aria-hidden="true">
+                  /
+                </span>
+                <h1 className="font-semibold text-slate-900 tracking-tight truncate">
+                  {currentRoute === 'dashboard' ? 'Tableau de bord' :
+                   currentRoute === 'approvals' ? 'Validations artistes' :
+                   currentRoute === 'manage_songs' ? 'Catalogue des morceaux' :
+                   currentRoute === 'manage_albums' ? 'Albums & discographies' :
+                   currentRoute === 'manage_artists' ? (isArtist ? 'Mon profil artiste' : 'Artistes') :
+                   currentRoute === 'manage_categories' ? 'Catégories & genres' :
+                   currentRoute === 'manage_playlists' ? 'Playlists' :
+                   currentRoute === 'notification' ? 'Diffusions' :
+                   currentRoute === 'news' ? 'Actualités & accueil' :
+                   currentRoute === 'album_access_manager' ? 'Accès albums' :
+                   currentRoute === 'song_access_manager' ? 'Accès morceaux' :
+                   currentRoute === 'add_song' ? (isArtist ? 'Soumettre un morceau' : 'Nouveau morceau') :
+                   currentRoute === 'add_album' ? (isArtist ? 'Soumettre un album' : 'Nouvel album') :
+                   currentRoute === 'add_playlist' ? 'Nouvelle playlist' :
+                   currentRoute === 'register_artist' ? 'Nouvel artiste' :
+                   currentRoute === 'api_console' ? 'Console API' : 'Documentation API'}
+                </h1>
               </div>
             </div>
 
-            {/* Quick Actions & Header Controls */}
+            {/* Restrained Header Actions */}
             <div className="flex items-center gap-2 shrink-0">
-              {/* Dev Mode / Endpoint Visibility Switcher */}
-              <button
-                onClick={() => setShowEndpoints(!showEndpoints)}
-                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1.5 border cursor-pointer ${
-                  showEndpoints
-                    ? 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100'
-                    : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
-                }`}
-                title={showEndpoints ? 'Masquer les endpoints techniques pour simplifier' : 'Afficher les endpoints techniques de développement'}
-              >
-                {showEndpoints ? (
-                  <>
-                    <Eye size={13} className="text-[#FF8A00]" />
-                    <span className="hidden sm:inline">Endpoints API</span>
-                    <span className="text-[10px] font-bold text-orange-600">ON</span>
-                  </>
-                ) : (
-                  <>
-                    <EyeOff size={13} className="text-gray-400" />
-                    <span className="hidden sm:inline">Endpoints masqués</span>
-                  </>
-                )}
-              </button>
-
-              {/* Dark / Light Theme Toggle Button */}
               <button
                 onClick={toggleTheme}
-                className="px-2.5 py-1.5 rounded-xl border border-gray-200 bg-gray-50 hover:bg-gray-100 transition flex items-center gap-1.5 cursor-pointer shadow-2xs text-xs font-semibold text-gray-700 hover:text-black"
+                className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 transition flex items-center gap-1.5 cursor-pointer text-xs font-medium text-slate-700 whitespace-nowrap"
                 title={theme === 'dark' ? 'Passer en mode clair' : 'Passer en mode sombre'}
               >
                 {theme === 'dark' ? (
-                  <>
-                    <Sun size={14} className="text-amber-400" />
-                    <span className="hidden sm:inline">Clair</span>
-                  </>
+                  <Sun size={15} className="text-amber-500" />
                 ) : (
-                  <>
-                    <Moon size={14} className="text-gray-600" />
-                    <span className="hidden sm:inline">Sombre</span>
-                  </>
+                  <Moon size={15} className="text-slate-600" />
                 )}
-              </button>
-
-              {/* Quick Swagger Status Pill Button */}
-              <button
-                onClick={() => setIsSwaggerModalOpen(true)}
-                className={`px-2.5 py-1.5 rounded-xl font-mono text-[11px] font-semibold transition flex items-center gap-1.5 border cursor-pointer ${
-                  backendConfig.isConnected
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
-                    : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
-                }`}
-                title="Liaison Swagger (https://titan-tune-backend-kd.onrender.com)"
-              >
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    backendConfig.isConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
-                  }`}
-                />
-                <span className="hidden sm:inline">Backend</span>
-                <span>{backendConfig.isConnected ? 'Render' : 'En attente'}</span>
+                <span className="hidden md:inline">{theme === 'dark' ? 'Clair' : 'Sombre'}</span>
               </button>
 
               <button
                 onClick={loadAllData}
-                className="p-2 text-gray-500 hover:text-black hover:bg-gray-100 rounded-xl transition cursor-pointer"
-                title="Actualiser les données"
+                className="p-2 rounded-lg border border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition cursor-pointer"
+                title="Actualiser le catalogue"
+                aria-label="Actualiser le catalogue"
               >
-                <RefreshCw size={16} className={isLoading ? 'animate-spin' : ''} />
+                <RefreshCw size={15} className={isLoading ? 'animate-spin' : ''} />
               </button>
 
-              {/* Flutter Smartphone Mockup toggle */}
-              <div className="flex bg-gray-100 p-0.5 rounded-xl border border-gray-200 text-xs">
-                <button
-                  onClick={() => setIsMobileFrame(false)}
-                  className={`p-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer ${
-                    !isMobileFrame
-                      ? 'bg-white text-gray-900 shadow-xs font-semibold'
-                      : 'text-gray-500 hover:text-black'
-                  }`}
-                  title="Vue Plein Écran Web"
-                >
-                  <Monitor size={15} />
-                </button>
-                <button
-                  onClick={() => setIsMobileFrame(true)}
-                  className={`p-1.5 rounded-lg transition flex items-center gap-1 cursor-pointer ${
-                    isMobileFrame
-                      ? 'bg-white text-gray-900 shadow-xs font-semibold'
-                      : 'text-gray-500 hover:text-black'
-                  }`}
-                  title="Aperçu Mobile Flutter (Cadre Téléphone)"
-                >
-                  <Smartphone size={15} />
-                </button>
-              </div>
+              <button
+                onClick={() => navigateTo('add_song')}
+                className="px-3.5 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#c2410c] text-white text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1.5"
+              >
+                <Plus size={14} />
+                <span>{isArtist ? 'Soumettre un titre' : 'Publier un titre'}</span>
+              </button>
 
-              {/* Logout Button */}
               <button
                 type="button"
                 onClick={handleLogout}
-                className="px-2.5 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 transition flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 hover:text-red-600 transition flex items-center gap-1.5 text-xs font-medium cursor-pointer whitespace-nowrap"
                 title="Déconnexion"
               >
                 <LogOut size={14} />
-                <span className="hidden md:inline">Déconnexion</span>
+                <span className="hidden lg:inline">Quitter</span>
               </button>
             </div>
           </div>
         </header>
 
         {/* Main Content Viewport */}
-        <main className="flex-1 max-w-6xl w-full mx-auto p-4 md:p-6 lg:p-8 flex flex-col justify-start">
+        <main className="flex-1 w-full p-4 md:p-5 flex flex-col justify-start">
           {isMobileFrame ? (
             /* Phone Frame simulator */
             <div className="flex justify-center py-4">

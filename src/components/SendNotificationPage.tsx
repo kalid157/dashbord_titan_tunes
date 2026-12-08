@@ -36,12 +36,12 @@ export const SendNotificationPage: React.FC<SendNotificationPageProps> = ({
 
   const sampleNotifications = [
     {
-      title: '🔥 Nouveau hit disponible !',
+      title: 'Nouveau hit disponible !',
       body: 'Écoutez le nouveau single "Sunset Chillout" dès maintenant sur Titan Tunes.',
       image: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=400&q=80',
     },
     {
-      title: '🎉 Playlist de la semaine mise à jour',
+      title: 'Playlist de la semaine mise à jour',
       body: 'Découvrez 15 nouveaux morceaux exclusifs ajoutés à Titan Top Hits 2026.',
       image: 'https://images.unsplash.com/photo-1459749411175-04bf5292ceea?auto=format&fit=crop&w=400&q=80',
     },
@@ -79,7 +79,7 @@ export const SendNotificationPage: React.FC<SendNotificationPageProps> = ({
       });
 
       if (result.success && result.notification) {
-        setSuccessMsg('Notification envoyée avec succès 🚀');
+        setSuccessMsg('Notification envoyée avec succès');
         onNotificationSent(result.notification);
         setTimeout(() => {
           onBack();
@@ -150,7 +150,7 @@ export const SendNotificationPage: React.FC<SendNotificationPageProps> = ({
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ex: 🔥 Nouveau single disponible !"
+              placeholder="Ex: Nouveau single disponible !"
               required
               className="w-full pl-10 pr-3.5 py-3 rounded-xl bg-white border border-gray-300 focus:border-[#FF8A00] focus:ring-2 focus:ring-[#FF8A00]/20 text-sm outline-none transition shadow-sm"
             />

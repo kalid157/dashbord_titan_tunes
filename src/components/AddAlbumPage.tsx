@@ -7,9 +7,11 @@ import {
   CheckCircle2,
   AlertCircle,
   Plus,
+  Clock,
 } from 'lucide-react';
 import { api } from '../services/api';
-import { Album, Artist } from '../types';
+import { approvalService } from '../services/approvalService';
+import { Album, Artist, PendingSubmission } from '../types';
 
 interface AddAlbumPageProps {
   onBack: () => void;
@@ -24,6 +26,13 @@ interface AddAlbumPageProps {
   };
   onOpenConnectModal?: () => void;
   showEndpoints?: boolean;
+  isArtistMode?: boolean;
+  lockedArtist?: {
+    trackingId: string;
+    name: string;
+    email?: string;
+  };
+  onSubmissionCreated?: (submission: PendingSubmission) => void;
 }
 
 export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
@@ -33,13 +42,16 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
   initialArtisteTrackingId,
   onNavigateToRegisterArtist,
   showEndpoints = false,
+  isArtistMode = false,
+  lockedArtist,
+  onSubmissionCreated,
 }) => {
   const [titreAlbum, setTitreAlbum] = useState('');
   const [artisteTrackingId, setArtisteTrackingId] = useState(
-    initialArtisteTrackingId || '3fa85f64-5717-4562-b3fc-2c963f66afa6'
+    lockedArtist?.trackingId || initialArtisteTrackingId || '3fa85f64-5717-4562-b3fc-2c963f66afa6'
   );
   const [imageAlbum, setImageAlbum] = useState('');
-  const [selectedArtistName, setSelectedArtistName] = useState('');
+  const [selectedArtistName, setSelectedArtistName] = useState(lockedArtist?.name || '');
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -48,6 +60,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
     trackingId?: string;
     titreAlbum: string;
     artisteTrackingId: string;
+    pendingApproval?: boolean;
   } | null>(null);
 
   const sampleCovers = [
@@ -57,8 +70,13 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
     { label: 'Vintage Gold', url: 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=600&q=80' },
   ];
 
-  // Sync initial artist if passed
+  // Sync initial or locked artist
   useEffect(() => {
+    if (isArtistMode && lockedArtist?.trackingId) {
+      setArtisteTrackingId(lockedArtist.trackingId);
+      setSelectedArtistName(lockedArtist.name);
+      return;
+    }
     if (initialArtisteTrackingId) {
       setArtisteTrackingId(initialArtisteTrackingId);
       const match = artists.find((a) => a.trackingId === initialArtisteTrackingId);
@@ -75,7 +93,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
         setArtisteTrackingId(artists[0].trackingId);
       }
     }
-  }, [initialArtisteTrackingId, artists]);
+  }, [isArtistMode, lockedArtist, initialArtisteTrackingId, artists]);
 
   const handleSelectArtist = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const val = e.target.value;
@@ -105,6 +123,31 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
 
     try {
       const chosenCover = (imageAlbum || sampleCovers[0].url).trim();
+
+      if (isArtistMode) {
+        const res = await approvalService.submitAlbumForApproval({
+          artistTrackingId: (lockedArtist?.trackingId || artisteTrackingId).trim(),
+          artistName: lockedArtist?.name || selectedArtistName || 'Artiste',
+          artistEmail: lockedArtist?.email,
+          titreAlbum: titreAlbum.trim(),
+          imageAlbum: chosenCover,
+          genre: 'Afrobeats',
+          annee: new Date().getFullYear(),
+        });
+
+        setCreatedAlbumInfo({
+          titreAlbum: titreAlbum.trim(),
+          artisteTrackingId: (lockedArtist?.trackingId || artisteTrackingId).trim(),
+          pendingApproval: true,
+        });
+        setSuccessMsg(res.message);
+        if (onSubmissionCreated) {
+          onSubmissionCreated(res.submission);
+        }
+        setTitreAlbum('');
+        return;
+      }
+
       const result = await api.createAlbum({
         titreAlbum: titreAlbum.trim(),
         artisteTrackingId: artisteTrackingId.trim(),
@@ -132,7 +175,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
           artisteTrackingId: resolvedAlbum.artisteTrackingId || artisteTrackingId,
         });
 
-        setSuccessMsg("Album créé avec succès ! 🎉");
+        setSuccessMsg("Album créé avec succès !");
         onAlbumAdded(resolvedAlbum);
         setTimeout(() => {
           onBack();
@@ -149,7 +192,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
 
   return (
     <div className="space-y-6 animate-in fade-in duration-200 pb-10 max-w-2xl mx-auto">
-      {/* Top AppBar: Seulement "Créer un album", pas d'Exemple ni d'endpoint */}
+      {/* Top AppBar */}
       <div className="flex items-center justify-between py-2 border-b border-gray-100">
         <button
           onClick={onBack}
@@ -159,11 +202,22 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
           <span>Retour</span>
         </button>
 
-        <h2 className="text-lg font-bold text-gray-900 text-center">Créer un album</h2>
+        <h2 className="text-lg font-bold text-gray-900 text-center">
+          {isArtistMode ? 'Soumettre un album' : 'Créer un album'}
+        </h2>
 
         {/* Espace pour garder le centrage parfait */}
         <div className="w-16" />
       </div>
+
+      {isArtistMode && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
+          <Clock size={16} className="text-[#D97706] shrink-0 mt-0.5" />
+          <span>
+            Tout album créé depuis un compte artiste est d&apos;abord soumis à l&apos;approbation de l&apos;administrateur avant sa mise en ligne sur le catalogue.
+          </span>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
@@ -180,7 +234,9 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
           </div>
           {createdAlbumInfo && (
             <p className="text-xs text-emerald-700 pl-6">
-              Album « {createdAlbumInfo.titreAlbum} » ajouté à votre catalogue.
+              {createdAlbumInfo.pendingApproval
+                ? `Album « ${createdAlbumInfo.titreAlbum} » en attente de validation administrateur.`
+                : `Album « ${createdAlbumInfo.titreAlbum} » ajouté à votre catalogue.`}
             </p>
           )}
         </div>
@@ -207,7 +263,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
           </div>
         </div>
 
-        {/* Champ 2: Artiste rattaché (L'artisteTrackingId est sélectionné automatiquement en arrière-plan) */}
+        {/* Champ 2: Artiste rattaché */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <label className="text-sm font-semibold text-gray-800 flex items-center gap-1.5">
@@ -215,7 +271,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
               <span>Artiste rattaché</span>
               <span className="text-[#FF8A00]">*</span>
             </label>
-            {onNavigateToRegisterArtist && (
+            {!isArtistMode && onNavigateToRegisterArtist && (
               <button
                 type="button"
                 onClick={onNavigateToRegisterArtist}
@@ -227,7 +283,12 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
             )}
           </div>
 
-          {artists.length > 0 ? (
+          {isArtistMode ? (
+            <div className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm font-semibold text-slate-800 flex items-center justify-between">
+              <span>{lockedArtist?.name || selectedArtistName || 'Mon profil artiste'}</span>
+              <span className="text-[11px] font-medium text-[#0D9488]">Compte vérifié</span>
+            </div>
+          ) : artists.length > 0 ? (
             <select
               value={artisteTrackingId}
               onChange={handleSelectArtist}
@@ -257,7 +318,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
           )}
 
           {/* En mode développeur uniquement, affichage discret */}
-          {showEndpoints && (
+          {showEndpoints && !isArtistMode && (
             <p className="text-[11px] font-mono text-gray-400">
               artisteTrackingId (sélectionné en arrière-plan) : {artisteTrackingId}
             </p>
@@ -311,7 +372,7 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
           </div>
         </div>
 
-        {/* Bouton Créer l'album */}
+        {/* Bouton Créer / Soumettre l'album */}
         <div className="pt-2">
           <button
             type="submit"
@@ -323,7 +384,11 @@ export const AddAlbumPage: React.FC<AddAlbumPageProps> = ({
             ) : (
               <>
                 <Disc size={18} />
-                <span>Créer l&apos;album</span>
+                <span>
+                  {isArtistMode
+                    ? "Envoyer pour approbation administrateur"
+                    : "Créer l'album"}
+                </span>
               </>
             )}
           </button>
