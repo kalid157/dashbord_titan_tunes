@@ -1,6 +1,66 @@
 import { Song, Playlist, Album, Artist, Category, AppNotification, DashboardStats, SongListenRecord, HomeConfig } from '../types';
 import { authFetch, isStaticDeployment, DEFINITIVE_BACKEND_URL } from './authSession';
 
+function sanitizeHttpErrorText(raw: string, status: number): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || /^<!doctype|^<html/i.test(trimmed)) {
+    if (status === 403) {
+      return 'Accès refusé par le serveur distant (HTTP 403).';
+    }
+    if (status === 401) {
+      return 'Authentification requise (HTTP 401).';
+    }
+    if (status === 413) {
+      return 'Fichier trop volumineux pour le serveur (HTTP 413).';
+    }
+    return `Erreur serveur (HTTP ${status})`;
+  }
+  return trimmed;
+}
+
+async function compressImageForUpload(file: File | Blob): Promise<File | Blob> {
+  if (file.size <= 900 * 1024 || (file.type && !file.type.startsWith('image/'))) {
+    return file;
+  }
+  try {
+    const dataUrl = await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => resolve('');
+      reader.readAsDataURL(file);
+    });
+    if (!dataUrl) return file;
+
+    const resizedBlob = await new Promise<Blob | null>((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.86);
+      };
+      img.onerror = () => resolve(null);
+      img.src = dataUrl;
+    });
+
+    if (resizedBlob && resizedBlob.size > 0 && resizedBlob.size < file.size) {
+      const baseName = file instanceof File ? file.name.replace(/\.[^.]+$/, '') : 'album-cover';
+      return new File([resizedBlob], `${baseName}.jpg`, { type: 'image/jpeg' });
+    }
+  } catch {
+    // keep original file
+  }
+  return file;
+}
+
 export const api = {
   // ================= SONGS =================
   async getAllSongs(): Promise<Song[]> {
@@ -568,20 +628,39 @@ export const api = {
 
   // ================= ALBUMS =================
   async getAllAlbums(): Promise<Album[]> {
+    const applyStaticCoverOverrides = (albumsList: Album[]): Album[] => {
+      if (!isStaticDeployment()) return albumsList;
+      try {
+        const raw = localStorage.getItem('titan_album_image_overrides');
+        if (!raw) return albumsList;
+        const overrides = JSON.parse(raw) as Record<string, string>;
+        if (!overrides || typeof overrides !== 'object') return albumsList;
+        return albumsList.map((a) => {
+          const tid = a.trackingId || a.trackingIdAlbum || '';
+          const overrideImg = tid ? overrides[tid] : undefined;
+          return overrideImg ? { ...a, imageAlbum: overrideImg } : a;
+        });
+      } catch {
+        return albumsList;
+      }
+    };
+
     try {
       const res = await authFetch('/albums/all');
       if (res.ok) {
         const data = await res.json();
         const rawList: any[] = Array.isArray(data) ? data : data.albums || [];
-        return rawList.map((a: any) => ({
-          ...a,
-          trackingIdAlbum: a.trackingIdAlbum || a.trackingId || '',
-          trackingId: a.trackingId || a.trackingIdAlbum || '',
-          titreAlbum: a.titreAlbum || '',
-          nomArtiste: a.nomArtiste || '',
-          imageAlbum: a.imageAlbum || '/images/titan-t.png',
-          songs: a.songs || [],
-        }));
+        return applyStaticCoverOverrides(
+          rawList.map((a: any) => ({
+            ...a,
+            trackingIdAlbum: a.trackingIdAlbum || a.trackingId || '',
+            trackingId: a.trackingId || a.trackingIdAlbum || '',
+            titreAlbum: a.titreAlbum || '',
+            nomArtiste: a.nomArtiste || '',
+            imageAlbum: a.imageAlbum || '/images/titan-t.png',
+            songs: a.songs || [],
+          }))
+        );
       }
     } catch {
       // try fallback endpoint
@@ -591,15 +670,17 @@ export const api = {
       const res2 = await authFetch('/album/all');
       const data2 = await res2.json();
       const rawList2: any[] = Array.isArray(data2) ? data2 : data2.albums || [];
-      return rawList2.map((a: any) => ({
-        ...a,
-        trackingIdAlbum: a.trackingIdAlbum || a.trackingId || '',
-        trackingId: a.trackingId || a.trackingIdAlbum || '',
-        titreAlbum: a.titreAlbum || '',
-        nomArtiste: a.nomArtiste || '',
-        imageAlbum: a.imageAlbum || '/images/titan-t.png',
-        songs: a.songs || [],
-      }));
+      return applyStaticCoverOverrides(
+        rawList2.map((a: any) => ({
+          ...a,
+          trackingIdAlbum: a.trackingIdAlbum || a.trackingId || '',
+          trackingId: a.trackingId || a.trackingIdAlbum || '',
+          titreAlbum: a.titreAlbum || '',
+          nomArtiste: a.nomArtiste || '',
+          imageAlbum: a.imageAlbum || '/images/titan-t.png',
+          songs: a.songs || [],
+        }))
+      );
     } catch {
       return [];
     }
@@ -772,7 +853,7 @@ export const api = {
         try {
           data = JSON.parse(raw);
         } catch {
-          data = { message: raw.trim() };
+          data = { message: sanitizeHttpErrorText(raw, res.status) };
         }
       }
       if (res.ok) {
@@ -784,9 +865,17 @@ export const api = {
       }
       return {
         success: false,
-        message: data.message || data.error || `Erreur serveur (HTTP ${res.status})`,
+        message: data.message || data.error || sanitizeHttpErrorText(raw, res.status),
       };
     };
+
+    if (!isStaticDeployment()) {
+      const res = await authFetch(`/api/albums/${encodeURIComponent(cleanId)}/delete`, {
+        method: 'POST',
+        headers: { accept: 'application/json' },
+      });
+      return await parseDeleteRes(res, 'Album supprimé avec succès');
+    }
 
     if (clientMode === 'browser_direct') {
       try {
@@ -836,20 +925,53 @@ export const api = {
       genre: payload.genre,
       annee: payload.annee,
     };
+
+    const parseSafe = async (res: Response) => {
+      const raw = await res.text();
+      let data: any = {};
+      if (raw.trim()) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          data = { message: sanitizeHttpErrorText(raw, res.status) };
+        }
+      }
+      if (res.ok) {
+        return {
+          ...data,
+          success: data.success !== false,
+          message: data.message || 'Album mis à jour avec succès',
+        };
+      }
+      return {
+        success: false,
+        message: data.message || sanitizeHttpErrorText(raw, res.status),
+      };
+    };
+
+    if (!isStaticDeployment()) {
+      const res = await authFetch(`/api/albums/${encodeURIComponent(trackingId)}/update`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(swaggerPayload),
+      });
+      return await parseSafe(res);
+    }
+
     try {
-      const res = await authFetch(`/albums/update/${trackingId}`, {
+      const res = await authFetch(`/albums/update/${encodeURIComponent(trackingId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
       });
-      return await res.json();
+      return await parseSafe(res);
     } catch {
-      const res2 = await authFetch(`/album/update/${trackingId}`, {
+      const res2 = await authFetch(`/album/update/${encodeURIComponent(trackingId)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(swaggerPayload),
       });
-      return await res2.json();
+      return await parseSafe(res2);
     }
   },
 
@@ -861,27 +983,190 @@ export const api = {
     payload: { image?: string; file?: File | Blob }
   ): Promise<{
     success: boolean;
+    localOverride?: boolean;
     message?: string;
     trackingId?: string;
     titreAlbum?: string;
     nomArtiste?: string;
     imageAlbum?: string;
   }> {
-    if (payload.file) {
-      const formData = new FormData();
-      formData.append('image', payload.file);
-      const res = await authFetch(`/albums/updateImage/${trackingId}`, {
-        method: 'PUT',
-        body: formData,
-      });
-      return await res.json();
-    } else {
-      const res = await authFetch(`/albums/updateImage/${trackingId}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image: payload.image }),
-      });
-      return await res.json();
+    const cleanId = (trackingId || '').trim();
+    if (!cleanId) {
+      return { success: false, message: "Identifiant de l'album manquant." };
+    }
+
+    const saveStaticImageOverride = async (): Promise<string | null> => {
+      let storedValue = (payload.image || '').trim();
+      if (payload.file) {
+        storedValue = await new Promise<string>((resolve) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+            if (!dataUrl) {
+              resolve('');
+              return;
+            }
+            const img = new Image();
+            img.onload = () => {
+              const maxDim = 512;
+              const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+              const canvas = document.createElement('canvas');
+              canvas.width = Math.max(1, Math.round(img.width * scale));
+              canvas.height = Math.max(1, Math.round(img.height * scale));
+              const ctx = canvas.getContext('2d');
+              if (ctx) {
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                resolve(canvas.toDataURL('image/jpeg', 0.85));
+              } else {
+                resolve(dataUrl);
+              }
+            };
+            img.onerror = () => resolve(dataUrl);
+            img.src = dataUrl;
+          };
+          reader.onerror = () => resolve('');
+          reader.readAsDataURL(payload.file as Blob);
+        });
+      }
+      if (!storedValue) return null;
+      try {
+        const raw = localStorage.getItem('titan_album_image_overrides');
+        const map = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+        map[cleanId] = storedValue;
+        localStorage.setItem('titan_album_image_overrides', JSON.stringify(map));
+        return storedValue;
+      } catch {
+        return storedValue;
+      }
+    };
+
+    const parseImageResponse = async (res: Response) => {
+      const raw = await res.text();
+      let data: any = {};
+      if (raw.trim()) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          data = { message: sanitizeHttpErrorText(raw, res.status) };
+        }
+      }
+
+      if (res.ok) {
+        return {
+          ...data,
+          success: data.success !== false,
+          trackingId: data.trackingId || cleanId,
+          imageAlbum: data.imageAlbum || payload.image,
+          message: data.message || "Image de l'album mise à jour avec succès",
+        };
+      }
+
+      return {
+        success: false,
+        status: res.status,
+        message: data.message || data.error || sanitizeHttpErrorText(raw, res.status),
+      };
+    };
+
+    try {
+      const uploadBlob: File | Blob | undefined = payload.file
+        ? await compressImageForUpload(payload.file)
+        : undefined;
+
+      const trimmedUrl = (payload.image || '').trim();
+
+      let res: Response;
+      if (!isStaticDeployment()) {
+        // Always use POST /api/albums/:id/cover on Express so upstream proxies never reject PUT requests
+        if (uploadBlob) {
+          const formData = new FormData();
+          const fileName = uploadBlob instanceof File ? uploadBlob.name : 'album-cover.jpg';
+          formData.append('image', uploadBlob, fileName);
+          res = await authFetch(`/api/albums/${encodeURIComponent(cleanId)}/cover`, {
+            method: 'POST',
+            body: formData,
+          });
+        } else {
+          res = await authFetch(`/api/albums/${encodeURIComponent(cleanId)}/cover`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: trimmedUrl }),
+          });
+        }
+      } else {
+        // Static deployment (Netlify): Swagger PUT /albums/updateImage/{trackingId} expects JSON { "image": "<url>" }
+        let jsonImageValue = trimmedUrl;
+        if (uploadBlob && !jsonImageValue) {
+          jsonImageValue = await new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+            reader.onerror = () => resolve('');
+            reader.readAsDataURL(uploadBlob);
+          });
+        }
+
+        res = await authFetch(`/albums/updateImage/${encodeURIComponent(cleanId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', accept: '*/*' },
+          body: JSON.stringify({ image: jsonImageValue }),
+        });
+      }
+
+      const parsed = await parseImageResponse(res);
+      if (parsed.success) {
+        if (isStaticDeployment() && !parsed.localOverride) {
+          try {
+            const raw = localStorage.getItem('titan_album_image_overrides');
+            if (raw) {
+              const map = JSON.parse(raw) as Record<string, string>;
+              delete map[cleanId];
+              localStorage.setItem('titan_album_image_overrides', JSON.stringify(map));
+            }
+          } catch {
+            // ignore storage errors
+          }
+        }
+        return parsed;
+      }
+
+      // On static deployment (Netlify), if Render returns 403/401 or rejects a local data-URI,
+      // persist local cover override cleanly instead of failing.
+      if (
+        isStaticDeployment() &&
+        ((parsed as any).status === 403 ||
+          (parsed as any).status === 401 ||
+          Boolean(payload.file))
+      ) {
+        const savedUrl = await saveStaticImageOverride();
+        if (savedUrl) {
+          return {
+            success: true,
+            localOverride: true,
+            trackingId: cleanId,
+            imageAlbum: savedUrl,
+            message: 'Photo enregistrée localement dans le tableau de bord.',
+          };
+        }
+      }
+
+      return parsed;
+    } catch (err) {
+      if (isStaticDeployment()) {
+        const savedUrl = await saveStaticImageOverride();
+        if (savedUrl) {
+          return {
+            success: true,
+            localOverride: true,
+            trackingId: cleanId,
+            imageAlbum: savedUrl,
+            message: 'Photo enregistrée localement dans le tableau de bord.',
+          };
+        }
+      }
+      return {
+        success: false,
+        message: err instanceof Error ? err.message : 'Erreur réseau lors de la mise à jour',
+      };
     }
   },
 

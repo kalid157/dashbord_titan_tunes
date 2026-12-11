@@ -140,6 +140,9 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
 
   const handleOpenImageUpdate = (alb: Album, e: React.MouseEvent) => {
     e.stopPropagation();
+    if (imagePreview && imagePreview.startsWith('blob:')) {
+      URL.revokeObjectURL(imagePreview);
+    }
     setImageUpdatingAlbum(alb);
     setNewImageFile(null);
     setNewImageUrl(alb.imageAlbum);
@@ -149,6 +152,9 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      if (imagePreview && imagePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(imagePreview);
+      }
       setNewImageFile(file);
       setImagePreview(URL.createObjectURL(file));
     }
@@ -157,6 +163,12 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
   const handleSaveAlbumImage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!imageUpdatingAlbum) return;
+
+    const trimmedUrl = newImageUrl.trim();
+    if (!newImageFile && !trimmedUrl) {
+      setStatusMsg({ text: 'Veuillez sélectionner une image ou saisir une URL valide.', type: 'error' });
+      return;
+    }
 
     const tid = imageUpdatingAlbum.trackingId || imageUpdatingAlbum.trackingIdAlbum;
     setIsUpdatingImage(true);
@@ -167,22 +179,32 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
       // Multipart form-data with parameter "image"
       const res = await api.updateAlbumImage(tid, {
         file: newImageFile || undefined,
-        image: newImageUrl.trim(),
+        image: newImageFile ? undefined : trimmedUrl,
       });
 
       if (res.success) {
+        const nextCover =
+          res.imageAlbum ||
+          (!newImageFile ? trimmedUrl : '') ||
+          imagePreview ||
+          imageUpdatingAlbum.imageAlbum;
+
         const updatedAlb: Album = {
           ...imageUpdatingAlbum,
-          imageAlbum: res.imageAlbum || imagePreview || imageUpdatingAlbum.imageAlbum,
+          imageAlbum: nextCover,
           nomArtiste: res.nomArtiste || imageUpdatingAlbum.nomArtiste,
           titreAlbum: res.titreAlbum || imageUpdatingAlbum.titreAlbum,
         };
-        setStatusMsg({ text: "Image de l'album remplacée avec succès sur MinIO", type: 'success' });
+        setStatusMsg({
+          text: res.message || "Image de l'album mise à jour avec succès",
+          type: 'success',
+        });
         if (onAlbumUpdated) onAlbumUpdated(updatedAlb);
         if (selectedAlbum?.trackingId === tid || selectedAlbum?.trackingIdAlbum === tid) {
           setSelectedAlbum(updatedAlb);
         }
         setImageUpdatingAlbum(null);
+        setNewImageFile(null);
       } else {
         setStatusMsg({ text: res.message || "Erreur lors du remplacement de l'image", type: 'error' });
       }
@@ -625,19 +647,39 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                 </div>
               </div>
 
-              {/* File upload input */}
+              {/* URL input (Swagger JSON: { "image": "..." }) */}
               <div>
                 <label className="text-xs font-semibold text-gray-700 block mb-1">
-                  Sélectionner un fichier image (JPG, PNG, WebP)
+                  URL de l&apos;image de couverture
                 </label>
-                <label className="flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-2xl p-4 cursor-pointer hover:border-teal-500 hover:bg-teal-50/30 transition text-center">
-                  <Upload size={24} className="text-teal-600 mb-1" />
+                <input
+                  type="text"
+                  value={newImageUrl}
+                  onChange={(e) => {
+                    setNewImageFile(null);
+                    setNewImageUrl(e.target.value);
+                    setImagePreview(e.target.value);
+                  }}
+                  placeholder="https://..."
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-300 focus:border-[#00BFA6] outline-none font-mono"
+                />
+                {showEndpoints && (
+                  <p className="text-[10px] text-gray-400 mt-1 font-mono">
+                    PUT /albums/updateImage/{'{trackingId}'} → {'{ "image": "..." }'}
+                  </p>
+                )}
+              </div>
+
+              {/* Or File upload input */}
+              <div>
+                <label className="text-xs font-semibold text-gray-700 block mb-1">
+                  Ou importer un fichier image (JPG, PNG, WebP)
+                </label>
+                <label className="flex flex-col items-center justify-center border-2 border-dashed border-gray-300 rounded-2xl p-3.5 cursor-pointer hover:border-teal-500 hover:bg-teal-50/30 transition text-center">
+                  <Upload size={22} className="text-teal-600 mb-1" />
                   <span className="text-xs font-semibold text-gray-700">
                     {newImageFile ? newImageFile.name : 'Choisir un fichier image'}
                   </span>
-                  {showEndpoints && (
-                    <span className="text-[10px] text-gray-400 mt-0.5">Champ multipart : &quot;image&quot;</span>
-                  )}
                   <input
                     type="file"
                     accept="image/*"
@@ -645,23 +687,6 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                     className="hidden"
                   />
                 </label>
-              </div>
-
-              {/* Or URL input */}
-              <div>
-                <label className="text-xs font-semibold text-gray-700 block mb-1">
-                  Ou URL directe de remplacement
-                </label>
-                <input
-                  type="url"
-                  value={newImageUrl}
-                  onChange={(e) => {
-                    setNewImageUrl(e.target.value);
-                    setImagePreview(e.target.value);
-                  }}
-                  placeholder="https://..."
-                  className="w-full px-3 py-2 text-xs rounded-xl border border-gray-300 focus:border-[#00BFA6] outline-none font-mono"
-                />
               </div>
 
               <div className="flex gap-2 pt-2">
@@ -678,7 +703,7 @@ export const AlbumsManagerPage: React.FC<AlbumsManagerPageProps> = ({
                   className="flex-1 py-2 text-xs font-semibold text-white bg-[#00BFA6] hover:bg-[#00a892] rounded-xl flex items-center justify-center gap-1 shadow-xs cursor-pointer"
                 >
                   {isUpdatingImage ? <RefreshCw size={14} className="animate-spin" /> : <Check size={14} />}
-                  <span>{showEndpoints ? "Mettre à jour MinIO (PUT)" : "Mettre à jour la photo"}</span>
+                  <span>{showEndpoints ? "Mettre à jour (PUT)" : "Mettre à jour la photo"}</span>
                 </button>
               </div>
             </form>

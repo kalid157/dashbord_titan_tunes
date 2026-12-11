@@ -16,6 +16,7 @@ export interface AdminUser {
 
 let memoryToken: string | null = null;
 let memoryUser: AdminUser | null = null;
+let memorySwaggerToken: string | null = null;
 let unauthorizedCallback: (() => void) | null = null;
 let staticHostMode = false;
 
@@ -65,6 +66,7 @@ export function setAuthSession(token: string, user: AdminUser): void {
 export function clearAuthSession(): void {
   memoryToken = null;
   memoryUser = null;
+  memorySwaggerToken = null;
 }
 
 export function setUnauthorizedHandler(onUnauthorized: () => void): void {
@@ -257,6 +259,8 @@ async function authenticateArtistStatic(
     throw new Error('Ce compte est un compte auditeur, pas un compte artiste enregistré.');
   }
 
+  memorySwaggerToken = String(loginData.token);
+
   const alias =
     matchedArtist.alias ||
     `${loginData.firstName || matchedArtist.firstName || ''} ${loginData.lastName || matchedArtist.lastName || ''}`.trim() ||
@@ -289,6 +293,9 @@ export async function authFetch(
       init?.headers ?? (input instanceof Request ? input.headers : undefined)
     );
     headers.delete('Authorization');
+    if (memorySwaggerToken && rewritten.startsWith('/albums/updateImage/')) {
+      headers.set('Authorization', `Bearer ${memorySwaggerToken}`);
+    }
     return fetch(`${targetBase}${rewritten}`, {
       ...init,
       headers,
